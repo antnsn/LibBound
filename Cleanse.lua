@@ -683,6 +683,13 @@ function lib.InstallCleanse(ns, cfg)
 	end
 
 	-- The headers size themselves when they lay out; the frame wraps them. Out of combat only.
+	-- the title: a lone spell's name when it fits the frame, else the page title ("Decurse" over
+	-- "Remove Lesser Curse" in a five-cell grid)
+	local function SetTitle(text)
+		title:SetText(text)
+		if text ~= TITLE and title:GetStringWidth() > frame:GetWidth() - INSET * 2 then title:SetText(TITLE) end
+	end
+
 	local function FitFrame()
 		if InCombatLockdown() or not header then return end
 		local w, h = header:GetWidth(), math.max(header:GetHeight(), CellSize())
@@ -875,9 +882,9 @@ function lib.InstallCleanse(ns, cfg)
 		if grid then
 			if header then PaintHeader(header, hits, best) end
 			if petHeader and petHeader:IsShown() then PaintHeader(petHeader, hits, best) end
-			title:SetText(text)
 			frame:SetAlpha(1)
 			if not combat then FitFrame() end -- the header may have grown or shrunk since the last Layout
+			SetTitle(text)
 			return
 		end
 
@@ -971,6 +978,9 @@ function lib.InstallCleanse(ns, cfg)
 		ns.UI.Box(frame, 0.85)
 		title = ns.UI.FrameTitle(frame)
 		title:SetPoint("TOPLEFT", INSET, -7)
+		title:SetPoint("RIGHT", frame, "RIGHT", -INSET, 0) -- a long title is cut at the edge, not drawn past it
+		title:SetJustifyH("LEFT")
+		title:SetWordWrap(false)
 		ns.MakeMovable(frame, "clPoint")
 		ns.ApplyPoint(frame, "clPoint")
 		-- drags keep the TOPLEFT anchor (Core.lua), so growth (more members, bigger cells) goes down/right
