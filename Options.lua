@@ -340,6 +340,35 @@ function lib.InstallOptions(ns, cfg)
 	local navButtons = {}
 	local title = ns.cfg.title or ns.addonName
 
+	-- a buff timer's settings (BuffTimer.lua): section with Test, one row of four toggles, the
+	-- warning time. Extras (Well-Rested, Well Fed) and the Camp page use it
+	function UI.TimerRow(p, label, key, note)
+		local W = CONTENT_W
+		local test = function() ns.TestBuffTimer(key) end
+		local y = p.y - 4
+		p:Add(UI.Section(p, y, label) + 2)
+		local tb = UI.Button(p, "Test", 70, 20)
+		tb:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, y + 4)
+		tb:SetScript("OnClick", test)
+		-- the note on the section line, beside Test
+		if note then
+			local n = UI.Font(p, 12, UI.C.dim)
+			n:SetPoint("RIGHT", tb, "LEFT", -10, 0); n:SetJustifyH("RIGHT")
+			n:SetText(note)
+		end
+		-- one row of four; the short labels get narrow
+		-- columns so "Countdown card" and "Rebuff warning" stay on one line
+		local short = math.floor(W * 0.18)
+		local long = math.floor((W - 2 * short) / 2)
+		UI.DBToggle(p, 0, p.y, short, key, "Warn")
+		UI.DBToggle(p, short, p.y, short, key .. "Sound", "Sound")
+		UI.DBToggle(p, short * 2, p.y, long, key .. "Icon", "Countdown card")
+		UI.DBToggle(p, short * 2 + long, p.y, W - short * 2 - long, key .. "Keep", "Rebuff warning",
+			nil, function() ns.UpdateBuffTimers() end)
+		p:Add(32)
+		p:Add(select(2, UI.Slider(p, p.y, "Warn with time left", key .. "Minutes", 1, 30, 1, " min")) + 8)
+	end
+
 	local function BuildExtras()
 		local p = UI.NewPage("Extras", "Levelling helpers.")
 		local W = CONTENT_W
@@ -351,33 +380,8 @@ function lib.InstallOptions(ns, cfg)
 				and "Out of combat, each press casts the next thing a card asks for, then a group buff on the next group member in range who needs it."
 				or "Out of combat, each press casts the next thing a card asks for.") + 6)
 		end
-		local function Timer(label, key, test, note)
-			local y = p.y - 4
-			p:Add(UI.Section(p, y, label) + 2)
-			local tb = UI.Button(p, "Test", 70, 20)
-			tb:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, y + 4)
-			tb:SetScript("OnClick", test)
-			-- the note on the section line, beside Test
-			if note then
-				local n = UI.Font(p, 12, UI.C.dim)
-				n:SetPoint("RIGHT", tb, "LEFT", -10, 0); n:SetJustifyH("RIGHT")
-				n:SetText(note)
-			end
-			-- one row of four (room for Carrot on a Stick below); the short labels get narrow
-			-- columns so "Countdown card" and "Rebuff warning" stay on one line
-			local short = math.floor(W * 0.18)
-			local long = math.floor((W - 2 * short) / 2)
-			UI.DBToggle(p, 0, p.y, short, key, "Warn")
-			UI.DBToggle(p, short, p.y, short, key .. "Sound", "Sound")
-			UI.DBToggle(p, short * 2, p.y, long, key .. "Icon", "Countdown card")
-			UI.DBToggle(p, short * 2 + long, p.y, W - short * 2 - long, key .. "Keep", "Rebuff warning",
-				nil, function() ns.UpdateBuffTimers() end)
-			p:Add(32)
-			p:Add(select(2, UI.Slider(p, p.y, "Warn with time left", key .. "Minutes", 1, 30, 1, " min")) + 8)
-		end
-		Timer("Well-Rested", "wellRested", function() ns.TestBuffTimer("wellRested") end, "Cozy Sleeping Bag buff.")
-		Timer("Well Fed", "wellFed", function() ns.TestBuffTimer("wellFed") end,
-			"Food buff: more experience on Forever. Says when it's gone.")
+		UI.TimerRow(p, "Well-Rested", "wellRested", "Cozy Sleeping Bag buff.")
+		UI.TimerRow(p, "Well Fed", "wellFed", "Food buff: more experience on Forever. Says when it's gone.")
 		if ns.carrotShared then -- not when the addon turned it off (NewAddon carrot = false)
 			p:Add(UI.Section(p, p.y - 4, "Carrot on a Stick") + 2)
 			-- one row: Off, or the trinket slot the carrot goes into
@@ -492,6 +496,9 @@ function lib.InstallOptions(ns, cfg)
 
 		for _, build in ipairs(ns.optionPages) do build(UI) end
 		BuildExtras()
+		if ns.CampOptions and ns.cfg.campPage ~= false then
+			ns.CampOptions(UI.NewPage("Camp", "Camp Benefits from a campfire: a warning before it runs out, and which features it lacks."), UI)
+		end
 		if lib.AssignPage then lib.AssignPage(ns, UI, CONTENT_W) end -- "Group": who buffs the group (Assign.lua)
 		BuildSkin()
 
