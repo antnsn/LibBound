@@ -19,14 +19,15 @@ description: Bound.InstallBuffTimers and ns.MakeBuffTimer (BuffTimer.lua).
 Bound.InstallBuffTimers(ns)
 ```
 
-Call it once, after `NewAddon` and `InstallSkin` (Dreambound calls it in `Skin.lua`). It defines `ns.MakeBuffTimer`, `ns.UpdateBuffTimers`, `ns.TestBuffTimer` and `ns.buffTimers`, and makes the two timers every Bound addon has:
+Call it once, after `NewAddon` and `InstallSkin` (Dreambound calls it in `Skin.lua`). It defines `ns.MakeBuffTimer`, `ns.UpdateBuffTimers`, `ns.TestBuffTimer` and `ns.buffTimers`, and makes the timers every Bound addon has:
 
 | Key | Buff | Position | Frame name |
 | --- | --- | --- | --- |
 | `wellRested` | Well-Rested (spell 429959) | `wrPoint` | `<Addon>WellRestedFrame` |
 | `wellFed` | Well Fed, with `sayGone` | `wfPoint` | `<Addon>WellFedFrame` |
+| `camp` | Camp Benefits (spell 1229741), with `sayGone`; not with `NewAddon { camp = false }` (MINOR 41) | `cpPoint` | `<Addon>CampFrame` |
 
-Their settings are in `lib.SHARED_DEFAULTS` and on the shared Extras page.
+Their settings are in `lib.SHARED_DEFAULTS`, on the shared Extras page (Well-Rested, Well Fed) and the Camp page ([Camp Benefits](camp.html)). `UI.TimerRow(page, label, key, note)` draws one timer's settings on any page.
 
 ## ns.MakeBuffTimer
 

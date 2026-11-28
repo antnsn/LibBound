@@ -1,6 +1,7 @@
 -- LibBound buff timers: a card that warns before a long buff runs out, with a countdown, and (when
 -- "keep following" is on) a "has run out" card with one rebuff reminder, out of combat and alive.
--- Taken from Lightbound's WellRested.lua. Every Bound addon gets Well-Rested and Well Fed; class
+-- Taken from Lightbound's WellRested.lua. Every Bound addon gets Well-Rested, Well Fed and Camp
+-- Benefits (Forever's campfire buff, spell 1229741, since MINOR 41); class
 -- addons add their own self-buffs with ns.MakeBuffTimer(cfg):
 --   key       settings prefix: <key>, <key>Minutes, <key>Sound, <key>Icon, <key>Keep
 --   point     settings key of the card's position
@@ -239,6 +240,11 @@ function lib.InstallBuffTimers(ns)
 	ns.MakeBuffTimer({ key = "wellFed", names = { "Well Fed" }, icon = 136000, sayGone = true, label = "Well Fed",
 		point = "wfPoint", frameName = name .. "WellFedFrame",
 		explain = "Eating buff food gives Well Fed: better stats, and on Forever more experience too." })
+	if ns.cfg.camp ~= false then -- NewAddon { camp = false }: no Camp Benefits at all
+		ns.MakeBuffTimer({ key = "camp", names = { "Camp Benefits" }, spellID = 1229741, icon = 135805, sayGone = true,
+			label = "Camp Benefits", point = "cpPoint", frameName = name .. "CampFrame",
+			explain = "Sitting or crafting by a campfire for a minute gives Camp Benefits: the bonuses of the camp features around it." })
+	end
 end
 
 lib.installing = nil -- the last file of the embed: this copy is in

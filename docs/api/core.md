@@ -53,6 +53,8 @@ Every field it reads:
 | `migrate` | function | `nil` | `migrate(db, defaults)`, after missing defaults are copied in. |
 | `buffKey` | boolean | `nil` | LibBound 19 and later: `buffKey = false` in the NewAddon config turns the shared buff key off. |
 | `carrot` | boolean | `nil` | LibBound 30 and later: `carrot = false` turns the shared [Carrot on a Stick](carrot.html) off. |
+| `camp` | boolean | `nil` | LibBound 41 and later: `camp = false` turns [Camp Benefits](camp.html) off (timer and feature check). |
+| `campPage` | boolean | `nil` | LibBound 41 and later: `campPage = false` leaves out the Camp page; call `ns.CampOptions(page, UI)` on a page of your own (Lightbound: Weapon & camp). |
 
 **Returns** `true` when the player's class is not `cfg.class`, else `false`.
 
@@ -95,6 +97,8 @@ lib.SHARED_DEFAULTS = {
 	wrPoint = { "CENTER", "UIParent", "CENTER", 0, 350 },
 	wellFed = true, wellFedMinutes = 3, wellFedSound = true, wellFedIcon = true, wellFedKeep = false,
 	wfPoint = { "CENTER", "UIParent", "CENTER", 0, 290 },
+	camp = true, campMinutes = 3, campSound = true, campIcon = true, campKeep = false,
+	cpPoint = { "CENTER", "UIParent", "CENTER", 0, 230 },
 	-- Carrot on a Stick while mounted (Carrot.lua); carrotPrev: the trinket it took off, per character
 	carrotSwap = false, carrotSlot = "Bottom", carrotPrev = {},
 }
