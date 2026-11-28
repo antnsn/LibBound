@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 41
+local MAJOR, MINOR = "LibBound-1.0", 42
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -41,7 +41,7 @@ lib.SHARED_DEFAULTS = {
 	wellFed = true, wellFedMinutes = 3, wellFedSound = true, wellFedIcon = true, wellFedKeep = false,
 	wfPoint = { "CENTER", "UIParent", "CENTER", 0, 290 },
 	camp = true, campMinutes = 3, campSound = true, campIcon = true, campKeep = false,
-	cpPoint = { "CENTER", "UIParent", "CENTER", 0, 230 },
+	cpPoint = { "CENTER", "UIParent", "CENTER", 0, 200 }, -- below Well Fed (0, 260 in the class addons)
 	-- Carrot on a Stick while mounted (Carrot.lua); carrotPrev: the trinket it took off, per character
 	carrotSwap = false, carrotSlot = "Bottom", carrotPrev = {},
 	-- the group card (BuffKey.lua): who in the group lacks a group buff; an addon turns it on with

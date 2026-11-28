@@ -98,7 +98,7 @@ lib.SHARED_DEFAULTS = {
 	wellFed = true, wellFedMinutes = 3, wellFedSound = true, wellFedIcon = true, wellFedKeep = false,
 	wfPoint = { "CENTER", "UIParent", "CENTER", 0, 290 },
 	camp = true, campMinutes = 3, campSound = true, campIcon = true, campKeep = false,
-	cpPoint = { "CENTER", "UIParent", "CENTER", 0, 230 },
+	cpPoint = { "CENTER", "UIParent", "CENTER", 0, 200 },
 	-- Carrot on a Stick while mounted (Carrot.lua); carrotPrev: the trinket it took off, per character
 	carrotSwap = false, carrotSlot = "Bottom", carrotPrev = {},
 }
