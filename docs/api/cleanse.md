@@ -62,3 +62,7 @@ Spell IDs are Classic's: check them on Forever.
 ## Settings
 
 `lib.CLEANSE_DEFAULTS`, added to the addon's defaults where it has none: `clEnabled`, `clSolo`, `clSound`, `clRows`, `clPets`, `clIgnore`, `clMode` (`Grid`/`List`), `clPerRow`, `clCell`, `clNames`, `clRange`, `clPoint`. The keys `clKey`, `clKey2` and `clKey3` default to none. `clIgnoreIDs` is learned: it holds the spell IDs of ignored debuffs, for the native cells' filter.
+
+## Only when needed (MINOR 44)
+
+`clQuiet` (default on): the frame shows only in combat, or out of combat when the scan finds someone with a debuff you can remove. Out of combat it hides; a secure state driver (`[combat] show; hide`) shows it when a fight starts, since Lua can't show secure frames in combat. A hidden grid is shown unseen for a moment after roster or setting changes so the frame fits it before a fight.

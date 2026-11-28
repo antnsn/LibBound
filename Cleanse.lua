@@ -13,8 +13,11 @@
 --     page = false,                             -- optional: no page now; put ns.CleansePage in ns.optionPages yourself
 --   })
 -- The best known spell of each list (ns.BestRank) is the one cast, by name. Dispel types: Magic,
--- Curse, Disease, Poison. Settings: clEnabled, clSolo, clSound, clRows, clPets, clIgnore, clMode,
+-- Curse, Disease, Poison. Settings: clEnabled, clSolo, clQuiet, clSound, clRows, clPets, clIgnore, clMode,
 -- clPerRow, clCell, clNames, clRange, clPoint, clKey (first button), clKey2, clKey3.
+-- clQuiet (MINOR 44, on by default): the frame only shows in combat or when the scan finds someone
+-- with a debuff to remove. Out of combat it is hidden; a secure state driver ([combat] show) brings
+-- it up when a fight starts, since secure frames can't be shown from Lua in combat.
 -- `/<slash> ignore <debuff>` toggles a debuff the frame leaves alone.
 --
 -- Two presentations share one scanner (clMode):
@@ -55,7 +58,7 @@ local TYPE_COLOR = {
 local TYPE_ID = { Magic = 1, Curse = 2, Disease = 3, Poison = 4 }
 
 lib.CLEANSE_DEFAULTS = {
-	clEnabled = true, clSolo = true, clSound = true, clRows = 5, clPets = false, clIgnore = {},
+	clEnabled = true, clSolo = true, clQuiet = true, clSound = true, clRows = 5, clPets = false, clIgnore = {},
 	clMode = "Grid", clPerRow = 5, clCell = 22, clNames = false, clRange = true,
 	clPoint = { "TOPLEFT", "UIParent", "CENTER", 285, 190 },
 }
@@ -211,6 +214,16 @@ function lib.InstallCleanse(ns, cfg)
 			end
 		end
 		return found
+	end
+
+	-- clQuiet: hidden out of combat while nobody needs a cleanse; the state driver shows it in combat
+	local quietHidden = false
+	local quietFitted -- group size and grid settings the hidden grid was last fitted to
+	local function Quiet(on)
+		if on == quietHidden then return end
+		quietHidden = on
+		if on then RegisterStateDriver(frame, "visibility", "[combat] show; hide")
+		else UnregisterStateDriver(frame, "visibility") end
 	end
 
 	local function ShouldShow()
@@ -762,6 +775,7 @@ function lib.InstallCleanse(ns, cfg)
 	-- Mode, sizes, header options and list attributes. Out of combat only; in combat it is
 	-- deferred to PLAYER_REGEN_ENABLED (and announced once if an option is waiting).
 	function M:Layout()
+		quietFitted = nil -- roster, pets or settings changed: refit a hidden grid on the next update
 		if not frame then return end
 		if InCombatLockdown() then
 			if not layoutNotified and not Applied() then
@@ -845,6 +859,7 @@ function lib.InstallCleanse(ns, cfg)
 		local combat = InCombatLockdown()
 		local grid = Mode() == "Grid"
 		if ns.unlocked and not combat then
+			Quiet(false)
 			frame:Show(); frame:SetAlpha(1)
 			title:SetText(TITLE)
 			if grid then PlaceholderGrid() else PlaceholderList() end
@@ -852,11 +867,15 @@ function lib.InstallCleanse(ns, cfg)
 		end
 		if not combat then
 			if not ShouldShow() then
+				Quiet(false)
 				frame:Hide()
 				wipe(afflicted)
 				return
 			end
-			frame:Show() -- a hidden header lays itself out when it becomes visible
+			if not db.clQuiet then
+				Quiet(false)
+				frame:Show() -- a hidden header lays itself out when it becomes visible
+			end
 		elseif not frame:IsShown() then
 			return
 		end
@@ -877,6 +896,22 @@ function lib.InstallCleanse(ns, cfg)
 			end
 		end
 		afflicted = now
+		if not combat and db.clQuiet then
+			-- hidden until a fight or a debuff; the rows and cells are still kept up to date below
+			if total == 0 then
+				-- a hidden header doesn't lay itself out: when the group or the grid changed, show it
+				-- unseen for a moment so the frame fits it before a fight reveals it
+				local fit = #units .. ":" .. tostring(db.clCell) .. ":" .. tostring(db.clPerRow) .. ":" .. tostring(db.clPets)
+				if grid and fit ~= quietFitted then
+					frame:SetAlpha(0); frame:Show(); FitFrame(); frame:Hide(); frame:SetAlpha(1)
+					quietFitted = fit
+				end
+				Quiet(true)
+				if frame:IsShown() then frame:Hide() end -- the driver hides on register; this covers the rest
+			else
+				Quiet(false); frame:Show()
+			end
+		end
 
 		local text = #BUTTONS == 1 and spell or TITLE
 		if grid then
@@ -1065,7 +1100,9 @@ function lib.InstallCleanse(ns, cfg)
 		-- two keys and the ignore list need the room
 		UI.DBToggle(p, 0, p.y, half, "clSolo", "Show when solo")
 		UI.DBToggle(p, half, p.y, half, "clNames", "Names in cells (26 px and up)")
-		p:Add(32)
+		p:Add(26)
+		UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "clQuiet", "Only in combat or when someone needs it")
+		p:Add(28)
 		p:Add(select(2, UI.Cycle(p, p.y, "Grid or list", { "Grid", "List" },
 			function() return ns.db.clMode == "List" and "List" or "Grid" end,
 			function(v) ns.db.clMode = v end,
@@ -1083,9 +1120,9 @@ function lib.InstallCleanse(ns, cfg)
 		note:SetPoint("TOPLEFT", 0, p.y); note:SetPoint("RIGHT", p, "RIGHT")
 		note:SetJustifyH("LEFT"); note:SetWordWrap(true)
 		local how = #BUTTONS > 1
-			and "Each key casts on the player under your mouse, else your target, in combat too. Cells and rows: click for the first, right-click for the second."
+			and "Keys cast on your mouseover, else your target. Cells: click for the first, right-click for the second."
 			or "Casts on the player under your mouse (a grid cell, the list, or any raid frame), else your target. Works in combat."
-		p:Add(44)
+		p:Add(#BUTTONS > 1 and 30 or 44) -- two lines with two keys (the page is full), three with one
 		p.cleanseBottom = p.y -- tests check it stays on the page
 		p:SetScript("OnShow", function()
 			local names = {}

@@ -7,7 +7,7 @@ read_globals = {
 	"AddonCompartmentFrame", "Enum", "GetComboPoints", "UnitPower", "UnitPowerMax", "C_AddOns", "ClearOverrideBindings", "GetNumGroupMembers", "GetRaidRosterInfo", "IsInRaid", "SetOverrideBindingClick", "UnitCanAssist", "UnitExists", "UnitInRange", "UnitIsConnected", "UnitIsUnit", "UnitIsVisible", "C_Item", "GameMenuFrame", "GetBindLocation", "GetCVarBool", "C_Spell", "C_Timer", "C_UnitAuras", "ChatTypeInfo", "CreateColor",
 	"CreateFrame", "date", "GameTooltip", "geterrorhandler", "GetCursorPosition", "GetTime", "HideUIPanel", "InCombatLockdown",
 	"IsAltKeyDown", "IsControlKeyDown", "IsMouseButtonDown", "IsPlayerSpell", "IsShiftKeyDown", "LibStub", "Minimap", "PlaySound", "RaidNotice_AddMessage",
-	"RaidWarningFrame", "RegisterStateDriver", "ReloadUI", "Screenshot", "ShowUIPanel", "Settings", "SettingsPanel", "SOUNDKIT", "strlower",
+	"RaidWarningFrame", "RegisterStateDriver", "UnregisterStateDriver", "ReloadUI", "Screenshot", "ShowUIPanel", "Settings", "SettingsPanel", "SOUNDKIT", "strlower",
 	"strsplit", "strtrim", "tinsert", "UIParent", "UISpecialFrames", "UnitAffectingCombat", "UnitClass",
 	"UnitIsDeadOrGhost", "UnitName", "issecretvalue", "canaccessvalue", "hooksecurefunc", "CooldownViewerSettings", "UnitGUID", "GetCVar", "SetCVar",
 	"IsMounted", "IsInInstance", "GetInventoryItemID", "GetWeaponEnchantInfo", "C_TooltipInfo", "EquipItemByName", "C_Container", "PickupInventoryItem", "PutItemInBackpack",
