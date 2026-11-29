@@ -396,6 +396,8 @@ function lib.InstallOptions(ns, cfg)
 					return "Swaps out: " .. ns.CarrotSlotItem(ns.db.carrotSlot)
 				end)))
 		end
+		-- the procs the addon watches (ProcWatch.lua)
+		if ns.ProcWatchOptions then ns.ProcWatchOptions(p, UI) end
 		-- the addon's own extras below the shared ones
 		if cfg.extras then cfg.extras(UI, p, W) end
 	end
