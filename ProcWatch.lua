@@ -13,12 +13,19 @@
 --       size = 64,                -- frame size
 --       stages = { "Interface\\AddOns\\X\\Media\\Proc1", ... },  -- stages[n]: shown at exactly n stacks (loop wins at max)
 --       loop = { file = "...", cols = 16, rows = 8, frames = 96, duration = 4 },  -- flipbook at max
+--                               -- (no max: the flipbook plays the whole time the buff is up; since 49)
+--       still = "...",            -- optional: the still shown while unlocked (default: the last stage)
 --     },
 --   }, ... })
 -- Each watch is a movable frame (<Addon><Key>Watch, /<slash> unlock) with the buff's icon, a cooldown
 -- swipe for its time left and, with max, pips that fill per stack and a border that lights up at max.
 -- With art, the game picks the picture: one bar per stage, filled only at exactly that many stacks,
 -- and the loop's flipbook plays inside the bar filled at max (<key>Art switches back to the icon).
+-- A watch without max (a buff with no stacks) has one picture: the loop, playing while the buff is up.
+-- A watch without max can also play a sound when the buff comes (<key>Sound, off by default; since
+-- 49): the game shows our button when it hands us the buff, and OnShow fires even in combat, so the
+-- sound needs no hidden value. A show that only comes from our own frame appearing (login, unlock,
+-- switching the look) is not the buff coming and stays quiet.
 -- The options get a "Procs" page with one switch per watch (ns.ProcWatchOptions, called by Options.lua).
 -- Built out of combat only (a /reload in combat waits). If the client has no AuraContainer the
 -- watches stay hidden (ns.procWatchNative == false).
@@ -65,6 +72,23 @@ function lib.InstallProcWatch(ns, list)
 		if ab.SetMouseMotionEnabled then ab:SetMouseMotionEnabled(false) end
 	end
 
+	-- the sound when a buff without stacks comes: the button's OnShow, unless one of our own frames
+	-- was shown in the same moment (then the button only appeared with its parent)
+	local function Alert(w, ab)
+		if w.max and w.max > 1 then return end
+		ab:HookScript("OnShow", function()
+			local t = GetTime()
+			C_Timer.After(0, function()
+				if w.parentShownAt == t or ns.unlocked or not ns.db[w.key .. "Sound"] then return end
+				PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
+			end)
+		end)
+	end
+
+	local function Quieted(w, frame)
+		frame:HookScript("OnShow", function() w.parentShownAt = GetTime() end)
+	end
+
 	local function Bar(ab, texture, opts, r, g, b, a)
 		local sb = CreateFrame("StatusBar", nil, ab)
 		sb:SetAllPoints(ab)
@@ -87,15 +111,23 @@ function lib.InstallProcWatch(ns, list)
 	local function Stage(parent, w, n, texture, flip)
 		local holder = CreateFrame("Frame", nil, parent)
 		holder:SetAllPoints(parent)
-		Container(holder, w, "LB_PROC_ART" .. n .. "_" .. w.key, function(ab)
+		Container(holder, w, "LB_PROC_ART" .. (n or "") .. "_" .. w.key, function(ab)
 			Quiet(ab); ab:SetAllPoints(holder)
 			local icon = ab.GetIcon and ab:GetIcon()
 			if icon then icon:Hide() end
-			local sb = Bar(ab, texture, { minApplications = n, maxApplications = n })
-			NoRange(sb)
-			w.artStages[n] = ab
+			local tex
+			if n then
+				local sb = Bar(ab, texture, { minApplications = n, maxApplications = n })
+				NoRange(sb)
+				tex = sb:GetStatusBarTexture()
+			else -- no stacks: the button itself shows with the buff, the picture on it
+				tex = ab:CreateTexture(nil, "ARTWORK")
+				tex:SetAllPoints(ab)
+				tex:SetTexture(texture)
+				Alert(w, ab)
+			end
+			w.artStages[n or 1] = ab
 			if not flip then return end
-			local tex = sb:GetStatusBarTexture()
 			local played = pcall(function()
 				local ag = tex:CreateAnimationGroup()
 				local fb = ag:CreateAnimation("FlipBook")
@@ -118,7 +150,12 @@ function lib.InstallProcWatch(ns, list)
 		local holder = CreateFrame("Frame", nil, w.frame)
 		holder:SetPoint("TOP"); holder:SetSize(art.size or SIZE, art.size or SIZE)
 		w.artHolder = holder
+		Quieted(w, holder)
 		w.artStages = {}
+		if art.loop and not (w.max and w.max > 1) then -- no stacks: the loop while the buff is up
+			Stage(holder, w, nil, art.loop.file, art.loop)
+			return
+		end
 		local loopAt = art.loop and w.max
 		for n, file in ipairs(art.stages or {}) do
 			if n ~= loopAt then Stage(holder, w, n, file) end -- the loop replaces a still at max
@@ -137,6 +174,7 @@ function lib.InstallProcWatch(ns, list)
 			local classic = CreateFrame("Frame", nil, w.frame)
 			classic:SetAllPoints(w.frame)
 			w.classic = classic
+			Quieted(w, classic)
 			-- the icon and its time left (the game sets the icon and runs the swipe)
 			local iconHolder = CreateFrame("Frame", nil, classic)
 			iconHolder:SetPoint("TOP"); iconHolder:SetSize(SIZE, SIZE)
@@ -151,6 +189,7 @@ function lib.InstallProcWatch(ns, list)
 				if cd.SetDrawEdge then cd:SetDrawEdge(false) end
 				if ab.SetDurationCooldown then ab:SetDurationCooldown(cd) end
 				w.iconButton = ab
+				Alert(w, ab)
 			end)
 			if w.max and w.max > 1 then
 				-- pips: one bar filled stack by stack, cut into max pieces
@@ -196,8 +235,12 @@ function lib.InstallProcWatch(ns, list)
 			-- hides them and keeps the plain icon working
 			if w.art then
 				local want, loopAt = 0, w.art.loop and w.max
-				for n = 1, #(w.art.stages or {}) do if n ~= loopAt then want = want + 1 end end
-				if loopAt then want = want + 1 end
+				if w.art.loop and not (w.max and w.max > 1) then
+					want = 1
+				else
+					for n = 1, #(w.art.stages or {}) do if n ~= loopAt then want = want + 1 end end
+					if loopAt then want = want + 1 end
+				end
 				local done = pcall(SetupArt, w)
 				local got = 0
 				for _ in pairs(w.artStages or {}) do got = got + 1 end
@@ -216,7 +259,8 @@ function lib.InstallProcWatch(ns, list)
 		local size = art and (w.art.size or SIZE) or SIZE
 		f:SetSize(size, size + ((not art and w.max and w.max > 1) and (GAP + PIP_H) or 0))
 		w.sample:SetSize(size, size)
-		w.sample:SetTexture(art and w.art.stages and w.art.stages[#w.art.stages] or w.icon or 134400)
+		w.sample:SetTexture(art and (w.art.still or (w.art.stages and w.art.stages[#w.art.stages])) or w.icon or 134400)
+		if art then w.sample:SetTexCoord(0, 1, 0, 1) else w.sample:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
 		if w.classic then w.classic:SetShown(not art) end
 		if w.artHolder then w.artHolder:SetShown(art and true or false) end
 	end
@@ -242,6 +286,7 @@ function lib.InstallProcWatch(ns, list)
 			f:SetSize(SIZE, SIZE + (w.max and w.max > 1 and (GAP + PIP_H) or 0))
 			f:SetFrameStrata("LOW")
 			w.frame = f
+			Quieted(w, f)
 			-- what you see while moving the frames
 			local sample = f:CreateTexture(nil, "BACKGROUND")
 			sample:SetPoint("TOP"); sample:SetSize(SIZE, SIZE)
@@ -266,6 +311,7 @@ function lib.InstallProcWatch(ns, list)
 		ns.defaults[w.key .. "Watch"] = true
 		ns.defaults[w.key .. "Point"] = w.point or { "CENTER", "UIParent", "CENTER", 0, -120 }
 		if w.art then ns.defaults[w.key .. "Art"] = true end
+		if not (w.max and w.max > 1) then ns.defaults[w.key .. "Sound"] = false end
 	end
 
 	function ns.ProcWatchOptions(p, UI)
@@ -278,6 +324,10 @@ function lib.InstallProcWatch(ns, list)
 				p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "Art", "Painted " .. w.name,
 					w.art.explain or "Painted art instead of the game's icon and pips. Untick for the plain icon.",
 					function() M:Update() end)) + 6)
+			end
+			if not (w.max and w.max > 1) then
+				p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "Sound", "Sound when " .. w.name .. " comes",
+					"A warning sound when the game hands you the buff, in combat too.")) + 6)
 			end
 		end
 	end
