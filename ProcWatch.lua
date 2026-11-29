@@ -150,9 +150,7 @@ function lib.InstallProcWatch(ns, list)
 
 	function M:Init()
 		for _, w in ipairs(watches) do
-			if ns.db[w.key .. "Watch"] == nil then ns.db[w.key .. "Watch"] = true end
 			local point = w.key .. "Point"
-			if not ns.db[point] then ns.db[point] = w.point or { "CENTER", "UIParent", "CENTER", 0, -120 } end
 			local f = CreateFrame("Frame", ns.addonName .. Cap(w.key) .. "Watch", UIParent)
 			f:SetSize(SIZE, SIZE + (w.max and w.max > 1 and (GAP + PIP_H) or 0))
 			f:SetFrameStrata("LOW")
@@ -175,7 +173,12 @@ function lib.InstallProcWatch(ns, list)
 		M:Update()
 	end
 
-	for _, w in ipairs(list or {}) do watches[#watches + 1] = w end
+	-- in the addon's defaults (filled into the saved settings at load), so Reset positions knows them
+	for _, w in ipairs(list or {}) do
+		watches[#watches + 1] = w
+		ns.defaults[w.key .. "Watch"] = true
+		ns.defaults[w.key .. "Point"] = w.point or { "CENTER", "UIParent", "CENTER", 0, -120 }
+	end
 
 	function ns.ProcWatchOptions(p, UI)
 		if #watches == 0 then return end
