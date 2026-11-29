@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 46
+local MAJOR, MINOR = "LibBound-1.0", 47
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -411,6 +411,8 @@ function lib.InstallMovers(ns)
 		ns.Print(ns.unlocked and ("unlocked: drag the frames, scroll on one to resize it. Lock them again when done."
 			.. (ns.db.snap and " They snap to the grid (hold Shift to place freely)." or "")) or "locked.")
 		ns.Refresh()
+		-- locked again: the options window comes back if it stepped aside for the unlock (Options.lua)
+		if not ns.unlocked and ns.OnLocked then ns.OnLocked() end
 	end
 
 	function ns.ResetPositions()
