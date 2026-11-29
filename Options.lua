@@ -3,7 +3,7 @@
 --   ns.optionPages[#ns.optionPages + 1] = function(UI) local p = UI.NewPage("Title", "sub") ... end
 -- Widgets return (widget, height); add the height with p:Add(h). UI.CONTENT_W is the usable width.
 -- LibBound adds the shared pages itself: "Extras" (buff key, Well Rested, Well Fed,
--- Carrot on a Stick, then the addon's own extras), "Group" (who buffs the group, only for an addon
+-- Carrot on a Stick, then the addon's own extras), "Procs" (ProcWatch.lua), "Group" (who buffs the group, only for an addon
 -- whose group buffs have assignment slots) and "Skin" (the skin, explanations, the minimap button). lib.InstallOptions(ns, { header = "Mage helper", launcher = "one line for Settings",
 --   extras = function(UI, page, width) end -- more sections on the Extras page })
 local lib = LibStub("LibBound-1.0")
@@ -396,8 +396,6 @@ function lib.InstallOptions(ns, cfg)
 					return "Swaps out: " .. ns.CarrotSlotItem(ns.db.carrotSlot)
 				end)))
 		end
-		-- the procs the addon watches (ProcWatch.lua)
-		if ns.ProcWatchOptions then ns.ProcWatchOptions(p, UI) end
 		-- the addon's own extras below the shared ones
 		if cfg.extras then cfg.extras(UI, p, W) end
 	end
@@ -498,6 +496,10 @@ function lib.InstallOptions(ns, cfg)
 
 		for _, build in ipairs(ns.optionPages) do build(UI) end
 		BuildExtras()
+		-- "Procs": the buffs the addon watches (ProcWatch.lua), on a page of their own
+		if ns.ProcWatchOptions and ns.procWatches and #ns.procWatches > 0 then
+			ns.ProcWatchOptions(UI.NewPage("Procs", "Buffs the game draws for you, in combat too. Unlock frames to move them."), UI)
+		end
 		if ns.CampOptions and ns.cfg.campPage ~= false then
 			ns.CampOptions(UI.NewPage("Camp", "Camp Benefits from a campfire: a warning before it runs out, and which features it lacks."), UI)
 		end
