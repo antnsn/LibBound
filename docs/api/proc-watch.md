@@ -42,7 +42,7 @@ The containers are built out of combat only. If the client has none, the watches
 
 ## Options
 
-LibBound's **Extras** page gets a **Procs** section with one switch per watch (`ns.ProcWatchOptions(page, UI)`).
+The options window gets a **Procs** page (after Extras) with one switch per watch (`ns.ProcWatchOptions(page, UI)`). Since LibBound 46; in 45 it was a section on the Extras page, which ran out of room.
 
 ## Limits
 

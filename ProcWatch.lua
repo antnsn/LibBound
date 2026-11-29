@@ -12,7 +12,7 @@
 --   }, ... })
 -- Each watch is a movable frame (<Addon><Key>Watch, /<slash> unlock) with the buff's icon, a cooldown
 -- swipe for its time left and, with max, pips that fill per stack and a border that lights up at max.
--- The Extras page gets a "Procs" section with one switch per watch (ns.ProcWatchOptions).
+-- The options get a "Procs" page with one switch per watch (ns.ProcWatchOptions, called by Options.lua).
 -- Built out of combat only (a /reload in combat waits). If the client has no AuraContainer the
 -- watches stay hidden (ns.procWatchNative == false).
 local lib = LibStub("LibBound-1.0")
@@ -182,10 +182,9 @@ function lib.InstallProcWatch(ns, list)
 
 	function ns.ProcWatchOptions(p, UI)
 		if #watches == 0 then return end
-		p:Add(UI.Section(p, p.y, "Procs") + 2)
 		for _, w in ipairs(watches) do
 			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "Watch", "Show " .. w.name,
-				(w.explain or "") .. " Drawn by the game, in combat too. Unlock frames to move it.",
+				w.explain or "",
 				function() M:Update() end)) + 6)
 		end
 	end
