@@ -59,6 +59,27 @@ the bar at `max`, with a `FlipBook` animation on its fill texture (a sheet of `c
 `frames` used). Without a flipbook the first cell stays still. A `<key>Art` switch (on by default)
 goes back to the icon and pips; a failed picture setup leaves the icon working.
 
+**A buff without stacks** (no `max`; since LibBound 49): give it only a `loop`. It plays the whole
+time the buff is up: the flipbook sits on the aura button itself, which the game shows and hides
+with the buff. `still` is the picture shown while the frame is unlocked for moving (otherwise the
+last stage):
+
+```lua
+art = {
+  size = 64, still = ns.MEDIA .. "Proc",
+  loop = { file = ns.MEDIA .. "ProcLoop", cols = 16, rows = 8, frames = 96, duration = 4 },
+}
+```
+
+## Sound
+
+A watch without `max` gets a **Sound when <name> comes** switch (`<key>Sound`, off by default; since
+LibBound 49). The game shows the watch's button when it hands over the buff, and `OnShow` fires in
+combat too, so the sound needs no hidden value. Shows that only come from the addon's own frames
+appearing (login, `/unlock`, switching the look) are skipped: their `OnShow` hooks stamp the time,
+and the button's sound is checked one frame later against that stamp. A watch with stacks gets no
+sound: its button shows at the first stack, and the count stays hidden.
+
 ## Options
 
 The options window gets a **Procs** page (after Extras) with one switch per watch, plus a **Painted** switch for a watch with art (`ns.ProcWatchOptions(page, UI)`). Since LibBound 46; in 45 it was a section on the Extras page, which ran out of room.
