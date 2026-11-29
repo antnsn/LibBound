@@ -536,21 +536,28 @@ function lib.InstallOptions(ns, cfg)
 		reset:SetScript("OnClick", function() ns.ResetPositions() end)
 		local hint = Font(footer, 12, C.dim)
 		hint:SetPoint("LEFT", reset, "RIGHT", 14, 0)
-		hint:SetText("Unlock shows every frame so you can drag it into place.")
-		move:SetScript("OnClick", function() ns.ToggleMove(); win.unlockedHere = ns.unlocked; win.Sync() end)
+		hint:SetText("Unlock shows every frame to drag into place. Lock brings this window back.")
+		-- unlocking steps the window aside so the frames can be dragged; locking brings it back
+		move:SetScript("OnClick", function()
+			ns.ToggleMove()
+			if ns.unlocked then win.reopenOnLock = true; win:Hide() else win.Sync() end
+		end)
+		opt.moveButton = move
+		ns.OnLocked = function()
+			if win.reopenOnLock then win.reopenOnLock = nil; win:Show() elseif win:IsShown() then win.Sync() end
+		end
 
 		win.Sync = function()
 			for _, c in ipairs(opt.controls) do c:Sync() end
 			move:SetLabel(ns.unlocked and "Lock frames" or "Unlock frames")
 		end
 		win:SetScript("OnShow", function()
+			win.reopenOnLock = nil -- opened by hand: closing it again means closed
 			win.Sync()
 			Select(math.min(ns.db.optionsPage or 1, #pages))
 		end)
 		win:SetScript("OnHide", function()
 			for _, b in ipairs(opt.capturers) do if b.capturing then b.Stop() end end
-			if win.unlockedHere and ns.unlocked and not InCombatLockdown() then ns.ToggleMove() end
-			win.unlockedHere = nil
 		end)
 	end
 
