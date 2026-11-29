@@ -9,9 +9,16 @@
 --     name = "Maelstrom Weapon", icon = 136048, explain = "...",
 --     max = 5,                    -- optional: stack pips 1..max under the icon, and a glow at max
 --     point = { "CENTER", "UIParent", "CENTER", 0, -120 },
+--     art = {                     -- optional: painted art instead of the icon and pips
+--       size = 64,                -- frame size
+--       stages = { "Interface\\AddOns\\X\\Media\\Proc1", ... },  -- stages[n]: shown at exactly n stacks (loop wins at max)
+--       loop = { file = "...", cols = 16, rows = 8, frames = 96, duration = 4 },  -- flipbook at max
+--     },
 --   }, ... })
 -- Each watch is a movable frame (<Addon><Key>Watch, /<slash> unlock) with the buff's icon, a cooldown
 -- swipe for its time left and, with max, pips that fill per stack and a border that lights up at max.
+-- With art, the game picks the picture: one bar per stage, filled only at exactly that many stacks,
+-- and the loop's flipbook plays inside the bar filled at max (<key>Art switches back to the icon).
 -- The options get a "Procs" page with one switch per watch (ns.ProcWatchOptions, called by Options.lua).
 -- Built out of combat only (a /reload in combat waits). If the client has no AuraContainer the
 -- watches stay hidden (ns.procWatchNative == false).
@@ -28,6 +35,7 @@ function lib.InstallProcWatch(ns, list)
 	ns.modules[#ns.modules + 1] = M
 	ns.procWatches = watches
 
+	local SetupArt
 	local function Known(id)
 		if not id then return true end
 		local ok, k = pcall(IsPlayerSpell, id)
@@ -68,6 +76,56 @@ function lib.InstallProcWatch(ns, list)
 		return sb
 	end
 
+	local function NoRange(sb)
+		if sb.SetFillStyle and Enum and Enum.StatusBarFillStyle then
+			sb:SetFillStyle(Enum.StatusBarFillStyle.StandardNoRangeFill)
+		end
+	end
+
+	-- one picture that the game shows at exactly n stacks: a bar with min = max = n, the picture as
+	-- its fill. With flip, a flipbook plays across the picture (a sheet of frames) while it shows.
+	local function Stage(parent, w, n, texture, flip)
+		local holder = CreateFrame("Frame", nil, parent)
+		holder:SetAllPoints(parent)
+		Container(holder, w, "LB_PROC_ART" .. n .. "_" .. w.key, function(ab)
+			Quiet(ab); ab:SetAllPoints(holder)
+			local icon = ab.GetIcon and ab:GetIcon()
+			if icon then icon:Hide() end
+			local sb = Bar(ab, texture, { minApplications = n, maxApplications = n })
+			NoRange(sb)
+			w.artStages[n] = ab
+			if not flip then return end
+			local tex = sb:GetStatusBarTexture()
+			local played = pcall(function()
+				local ag = tex:CreateAnimationGroup()
+				local fb = ag:CreateAnimation("FlipBook")
+				fb:SetFlipBookRows(flip.rows); fb:SetFlipBookColumns(flip.cols)
+				fb:SetFlipBookFrames(flip.frames); fb:SetDuration(flip.duration or 4)
+				ag:SetLooping("REPEAT")
+				ag:Play()
+				-- the game hides and shows the button with the buff: start again each time
+				ab:HookScript("OnShow", function() if not ag:IsPlaying() then ag:Play() end end)
+				w.artLoop = ag
+			end)
+			if not played then -- no flipbook: the first frame, still
+				tex:SetTexCoord(0, 1 / flip.cols, 0, 1 / flip.rows)
+			end
+		end)
+	end
+
+	function SetupArt(w)
+		local art = w.art
+		local holder = CreateFrame("Frame", nil, w.frame)
+		holder:SetPoint("TOP"); holder:SetSize(art.size or SIZE, art.size or SIZE)
+		w.artHolder = holder
+		w.artStages = {}
+		local loopAt = art.loop and w.max
+		for n, file in ipairs(art.stages or {}) do
+			if n ~= loopAt then Stage(holder, w, n, file) end -- the loop replaces a still at max
+		end
+		if loopAt then Stage(holder, w, loopAt, art.loop.file, art.loop) end
+	end
+
 	local function SetupNative(w)
 		if w.native ~= nil or InCombatLockdown() then return end
 		if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.LoadAddOn and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
@@ -75,8 +133,12 @@ function lib.InstallProcWatch(ns, list)
 		end
 		local C = ns.UI.C
 		local ok = pcall(function()
+			-- the classic look: the game's icon, pips and glow
+			local classic = CreateFrame("Frame", nil, w.frame)
+			classic:SetAllPoints(w.frame)
+			w.classic = classic
 			-- the icon and its time left (the game sets the icon and runs the swipe)
-			local iconHolder = CreateFrame("Frame", nil, w.frame)
+			local iconHolder = CreateFrame("Frame", nil, classic)
 			iconHolder:SetPoint("TOP"); iconHolder:SetSize(SIZE, SIZE)
 			Container(iconHolder, w, "LB_PROC_" .. w.key, function(ab)
 				Quiet(ab); ab:SetAllPoints(iconHolder)
@@ -92,7 +154,7 @@ function lib.InstallProcWatch(ns, list)
 			end)
 			if w.max and w.max > 1 then
 				-- pips: one bar filled stack by stack, cut into max pieces
-				local pipHolder = CreateFrame("Frame", nil, w.frame)
+				local pipHolder = CreateFrame("Frame", nil, classic)
 				pipHolder:SetPoint("TOP", iconHolder, "BOTTOM", 0, -GAP)
 				pipHolder:SetSize(SIZE, PIP_H)
 				Container(pipHolder, w, "LB_PROC_PIPS_" .. w.key, function(ab)
@@ -113,7 +175,7 @@ function lib.InstallProcWatch(ns, list)
 					w.pips = ab
 				end)
 				-- the glow: a border that only fills at exactly max stacks
-				local glowHolder = CreateFrame("Frame", nil, w.frame)
+				local glowHolder = CreateFrame("Frame", nil, classic)
 				glowHolder:SetPoint("CENTER", iconHolder); glowHolder:SetSize(SIZE + 14, SIZE + 14)
 				glowHolder:SetFrameLevel(iconHolder:GetFrameLevel() + 8)
 				Container(glowHolder, w, "LB_PROC_FULL_" .. w.key, function(ab)
@@ -130,14 +192,39 @@ function lib.InstallProcWatch(ns, list)
 					w.glow = ab
 				end)
 			end
+			-- the pictures count only when every stage got its button; a failed or partial setup
+			-- hides them and keeps the plain icon working
+			if w.art then
+				local want, loopAt = 0, w.art.loop and w.max
+				for n = 1, #(w.art.stages or {}) do if n ~= loopAt then want = want + 1 end end
+				if loopAt then want = want + 1 end
+				local done = pcall(SetupArt, w)
+				local got = 0
+				for _ in pairs(w.artStages or {}) do got = got + 1 end
+				w.artOK = done and got == want and want > 0
+				if not w.artOK and w.artHolder then w.artHolder:Hide() end
+			end
 		end)
 		w.native = ok and w.iconButton ~= nil
 		ns.procWatchNative = w.native
 	end
 
+	local function UseArt(w) return w.artOK and ns.db[w.key .. "Art"] ~= false end
+
+	local function Layout(w)
+		local f, art = w.frame, UseArt(w)
+		local size = art and (w.art.size or SIZE) or SIZE
+		f:SetSize(size, size + ((not art and w.max and w.max > 1) and (GAP + PIP_H) or 0))
+		w.sample:SetSize(size, size)
+		w.sample:SetTexture(art and w.art.stages and w.art.stages[#w.art.stages] or w.icon or 134400)
+		if w.classic then w.classic:SetShown(not art) end
+		if w.artHolder then w.artHolder:SetShown(art and true or false) end
+	end
+
 	local function Update(w)
 		local f = w.frame
 		if not f then return end
+		if not InCombatLockdown() then Layout(w) end
 		w.sample:SetShown(ns.unlocked)
 		if ns.unlocked then f:Show() return end
 		if InCombatLockdown() then return end -- shown or hidden as it was: the game fills it in
@@ -178,6 +265,7 @@ function lib.InstallProcWatch(ns, list)
 		watches[#watches + 1] = w
 		ns.defaults[w.key .. "Watch"] = true
 		ns.defaults[w.key .. "Point"] = w.point or { "CENTER", "UIParent", "CENTER", 0, -120 }
+		if w.art then ns.defaults[w.key .. "Art"] = true end
 	end
 
 	function ns.ProcWatchOptions(p, UI)
@@ -186,6 +274,11 @@ function lib.InstallProcWatch(ns, list)
 			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "Watch", "Show " .. w.name,
 				w.explain or "",
 				function() M:Update() end)) + 6)
+			if w.art then
+				p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "Art", "Painted " .. w.name,
+					w.art.explain or "Painted art instead of the game's icon and pips. Untick for the plain icon.",
+					function() M:Update() end)) + 6)
+			end
 		end
 	end
 end
