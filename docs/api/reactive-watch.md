@@ -36,6 +36,12 @@ watch instead of guessing.
 - **On cooldown**: being usable says nothing about a cooldown, so after the player's own cast
   (`UNIT_SPELLCAST_SUCCEEDED`, the player only) the watch stays hidden for `cooldown` seconds.
 
+## The painting
+
+While hidden or unlocked (placing the frames) the watch shows `art.file`, the still. Only while it
+shows in a fight does it switch to the `loop` sheet and start the flipbook; if the flipbook does not
+start, the still stays, so the whole sheet never shows at once (since LibBound 51).
+
 ## Options
 
 On the **Procs** page (shared with the proc watch; `ns.ReactiveOptions(page, UI)`): **Show <name>**

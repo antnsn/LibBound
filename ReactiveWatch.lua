@@ -65,14 +65,34 @@ function lib.InstallReactiveWatch(ns, list)
 		w.border:SetShown(not dim)
 	end
 
+	-- the painting: the still while hidden or unlocked; the sheet with its flipbook only while it
+	-- plays. A sheet without a running flipbook would show all its frames at once, so if the
+	-- flipbook doesn't start, the still stays.
+	local function Animate(w, on)
+		local tex, loop, still = w.paintTex, w.loop, w.art and w.art.file
+		if not tex then return end
+		if on and loop then
+			if loop:IsPlaying() then return end
+			tex:SetTexture(w.art.loop.file); tex:SetTexCoord(0, 1, 0, 1)
+			loop:Play()
+			if loop:IsPlaying() then return end
+		end
+		if loop then loop:Stop() end
+		if still then
+			tex:SetTexture(still); tex:SetTexCoord(0, 1, 0, 1)
+		elseif w.art.loop then -- no still: the sheet's first cell
+			local l = w.art.loop
+			tex:SetTexture(l.file); tex:SetTexCoord(0, 1 / l.cols, 0, 1 / l.rows)
+		end
+	end
+
 	local function Update(w)
 		local f = w.frame
 		if not f then return end
 		Layout(w)
 		w.spell = Known(w)
-		if ns.unlocked then -- the preview to place it: the painting plays as it will in a fight
-			Tint(w, false); f:Show()
-			if w.loop and not w.loop:IsPlaying() then w.loop:Play() end
+		if ns.unlocked then -- the preview to place it: the still
+			Tint(w, false); Animate(w, false); f:Show()
 			return
 		end
 		local show, dim = false, false
@@ -94,9 +114,7 @@ function lib.InstallReactiveWatch(ns, list)
 		w.lit = show and not dim
 		w.ready = true
 		f:SetShown(show)
-		if w.loop then
-			if show and not w.loop:IsPlaying() then w.loop:Play() elseif not show then w.loop:Stop() end
-		end
+		Animate(w, show and UseArt(w))
 	end
 
 	-- many events can come in one frame (power ticks while rage moves): one pass on the next frame
@@ -136,7 +154,7 @@ function lib.InstallReactiveWatch(ns, list)
 			tex:SetAllPoints(painted)
 			w.paintTex = tex
 			local loop = w.art.loop
-			tex:SetTexture(loop and loop.file or w.art.file)
+			tex:SetTexture(w.art.file or (loop and loop.file))
 			if loop then
 				local played = pcall(function()
 					local ag = tex:CreateAnimationGroup()
@@ -146,9 +164,10 @@ function lib.InstallReactiveWatch(ns, list)
 					ag:SetLooping("REPEAT")
 					w.loop = ag
 				end)
-				if not played then -- no flipbook: the still, or the sheet's first cell
-					if w.art.file then tex:SetTexture(w.art.file) else tex:SetTexCoord(0, 1 / loop.cols, 0, 1 / loop.rows) end
-				end
+				if not played then w.loop = nil end -- no flipbook: Animate keeps the still
+			end
+			if not w.art.file and loop then -- no still: start on the sheet's first cell
+				tex:SetTexCoord(0, 1 / loop.cols, 0, 1 / loop.rows)
 			end
 		end
 		ns.MakeMovable(f, w.key .. "ReactPoint")
