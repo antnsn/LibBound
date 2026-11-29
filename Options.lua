@@ -497,8 +497,14 @@ function lib.InstallOptions(ns, cfg)
 		for _, build in ipairs(ns.optionPages) do build(UI) end
 		BuildExtras()
 		-- "Procs": the buffs the addon watches (ProcWatch.lua), on a page of their own
-		if ns.ProcWatchOptions and ns.procWatches and #ns.procWatches > 0 then
-			ns.ProcWatchOptions(UI.NewPage("Procs", "Buffs the game draws for you, in combat too. Unlock frames to move them."), UI)
+		-- (and the abilities that light up when usable, ReactiveWatch.lua)
+		local procs = ns.ProcWatchOptions and ns.procWatches and #ns.procWatches > 0
+		local reacts = ns.ReactiveOptions and ns.reactiveWatches and #ns.reactiveWatches > 0
+		if procs or reacts then
+			local p = UI.NewPage("Procs", reacts and "Procs and abilities you can use right now, in combat too. Unlock frames to move them."
+				or "Buffs the game draws for you, in combat too. Unlock frames to move them.")
+			if procs then ns.ProcWatchOptions(p, UI) end
+			if reacts then ns.ReactiveOptions(p, UI) end
 		end
 		if ns.CampOptions and ns.cfg.campPage ~= false then
 			ns.CampOptions(UI.NewPage("Camp", "Camp Benefits from a campfire: a warning before it runs out, and which features it lacks."), UI)

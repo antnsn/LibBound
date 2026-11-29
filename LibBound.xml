@@ -22,5 +22,6 @@
 	<Script file="WeaponStone.lua"/>
 	<Script file="Camp.lua"/>
 	<Script file="ProcWatch.lua"/>
+	<Script file="ReactiveWatch.lua"/>
 	<Script file="BuffTimer.lua"/> <!-- last: it ends the install (lib.installing) -->
 </Ui>
