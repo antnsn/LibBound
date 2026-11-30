@@ -66,8 +66,9 @@ function lib.InstallProcWatch(ns, list)
 			end,
 		})
 		c:SetUnit("player")
-		c:SetShown(true)
-		c:SetEnabled(true)
+		-- a new frame is shown already; SetShown can be refused once the game's buttons hold secrets
+		-- ("Cannot be called with secrets due to existing script handlers"), so it isn't called
+		pcall(c.SetEnabled, c, true)
 		return c
 	end
 
@@ -79,9 +80,18 @@ function lib.InstallProcWatch(ns, list)
 
 	-- the sound when a buff without stacks comes: the button's OnShow, unless one of our own frames
 	-- was shown in the same moment (then the button only appeared with its parent)
+	-- the game's aura buttons take no script hooks on Forever ("blocked by secret aspects"): a
+	-- little frame of our own inside the button gets OnShow whenever the game shows the button
+	local function OnButtonShow(ab, fn)
+		local watch = CreateFrame("Frame", nil, ab)
+		watch:SetSize(1, 1); watch:SetPoint("CENTER")
+		watch:SetScript("OnShow", fn)
+		return watch
+	end
+
 	local function Alert(w, ab)
 		if w.max and w.max > 1 then return end
-		ab:HookScript("OnShow", function()
+		OnButtonShow(ab, function()
 			local t = GetTime()
 			C_Timer.After(0, function()
 				if w.parentShownAt == t or ns.unlocked or not ns.db[w.key .. "Sound"] then return end
@@ -129,9 +139,9 @@ function lib.InstallProcWatch(ns, list)
 				tex = ab:CreateTexture(nil, "ARTWORK")
 				tex:SetAllPoints(ab)
 				tex:SetTexture(texture)
-				Alert(w, ab)
 			end
 			w.artStages[n or 1] = ab
+			if not n then pcall(Alert, w, ab) end -- the sound is extra: its failure never costs the art
 			if w.relayout then w.relayout() end -- handed over after the setup: switch to the art now
 			if not flip then return end
 			local played = pcall(function()
@@ -142,7 +152,7 @@ function lib.InstallProcWatch(ns, list)
 				ag:SetLooping("REPEAT")
 				ag:Play()
 				-- the game hides and shows the button with the buff: start again each time
-				ab:HookScript("OnShow", function() if not ag:IsPlaying() then ag:Play() end end)
+				OnButtonShow(ab, function() if not ag:IsPlaying() then ag:Play() end end)
 				w.artLoop = ag
 			end)
 			if not played then -- no flipbook: the first frame, still
@@ -195,7 +205,7 @@ function lib.InstallProcWatch(ns, list)
 				if cd.SetDrawEdge then cd:SetDrawEdge(false) end
 				if ab.SetDurationCooldown then ab:SetDurationCooldown(cd) end
 				w.iconButton = ab
-				Alert(w, ab)
+				pcall(Alert, w, ab)
 			end)
 			if w.max and w.max > 1 then
 				-- pips: one bar filled stack by stack, cut into max pieces
