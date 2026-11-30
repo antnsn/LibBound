@@ -30,7 +30,7 @@ Call it from `Options.lua`, where its page should go among the addon's own pages
 | `comboBar` | `true` | Show the bar. |
 | `comboPulse` | `true` | Flash a few times on reaching 5 points. |
 | `comboAlways` | `false` | Also show it out of combat with no points (still only while `active`). |
-| `cpPoint` | `CENTER`, 0, -180 | Its place (movable, resizable: `ns.MakeMovable`). |
+| `comboPoint` | `CENTER`, 0, -180 | Its place (movable, resizable: `ns.MakeMovable`). Until 57 it was `cpPoint`, which Camp Benefits also uses: the two frames moved together. |
 
 Dreambound's `active`, Cat Form only:
 
