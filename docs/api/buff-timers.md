@@ -109,6 +109,15 @@ With `cast` set, the timer lays a [cast overlay](overlays.html) over its card. T
 | `M.Overlay()` | The overlay, or `nil` without `cast`. |
 | `M.Mode()` | `"countdown"`, `"gone"`, `"unlocked"` or `nil`. |
 
+## Riding and in town (since 55)
+
+Two shared settings, both off by default, on the Skin page under General: `quietMounted` (**Hide
+buff cards while mounted**) and `quietResting` (**Hide them in cities and inns**, `IsResting`).
+While one applies, every buff timer is quiet (no card, no warning, no rebuff message; a warning that
+was due comes when you get off or leave town) and so is the group card (BuffKey.lua).
+`ns.BuffsAway()` says whether that is now; an addon's own buff cards can ask it too (Lightbound's
+aura and Righteous Fury cards do).
+
 ## Other functions
 
 ```lua

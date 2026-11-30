@@ -222,7 +222,7 @@ function lib.InstallBuffKey(ns)
 			return
 		end
 		local ok, list = pcall(Lacking)
-		if not ok or not ns.db.groupCard or ns.InCombat() then list = {} end
+		if not ok or not ns.db.groupCard or ns.InCombat() or (ns.BuffsAway and ns.BuffsAway()) then list = {} end
 		if #list == 0 then card:Hide() return end
 		local parts, lines = {}, {}
 		for _, l in ipairs(list) do
