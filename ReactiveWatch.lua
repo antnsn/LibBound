@@ -18,7 +18,9 @@
 --   }, ... })
 -- Shown while usable, and dimmed blue while only the power (rage, energy, mana) is short. Each watch
 -- is a movable frame (<Addon><Key>React, /<slash> unlock). The options get switches on the "Procs"
--- page (ns.ReactiveOptions, called by Options.lua). A secret answer (never seen, but the client may
+-- page (ns.ReactiveOptions, called by Options.lua). In combat it also asks ten times a second
+-- (since 53): SPELL_UPDATE_USABLE can come late after a block or dodge, and the action bars' own
+-- ACTIONBAR_UPDATE_USABLE is listened to as well. A secret answer (never seen, but the client may
 -- change) hides the watch rather than guessing.
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
@@ -179,7 +181,8 @@ function lib.InstallReactiveWatch(ns, list)
 		for _, w in ipairs(watches) do Build(w) end
 		local ev = CreateFrame("Frame")
 		for _, e in ipairs({ "SPELL_UPDATE_USABLE", "SPELL_UPDATE_COOLDOWN", "PLAYER_TARGET_CHANGED", "SPELLS_CHANGED",
-			"PLAYER_ENTERING_WORLD", "UPDATE_SHAPESHIFT_FORM", "UNIT_POWER_FREQUENT", "UNIT_HEALTH", "UNIT_SPELLCAST_SUCCEEDED" }) do
+			"PLAYER_ENTERING_WORLD", "UPDATE_SHAPESHIFT_FORM", "UNIT_POWER_FREQUENT", "UNIT_HEALTH", "UNIT_SPELLCAST_SUCCEEDED",
+			"ACTIONBAR_UPDATE_USABLE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
 			pcall(ev.RegisterEvent, ev, e)
 		end
 		ev:SetScript("OnEvent", function(_, e, unit, _, spellID)
@@ -200,6 +203,14 @@ function lib.InstallReactiveWatch(ns, list)
 				end
 			end
 			Soon()
+		end)
+		-- in combat: ask again every 0.1 s, so a proc shows at once even if its event is late
+		local tick = 0
+		ev:SetScript("OnUpdate", function(_, elapsed)
+			tick = tick + elapsed
+			if tick < 0.1 then return end
+			tick = 0
+			if ns.InCombat() then M:Update() end
 		end)
 		M:Update()
 	end
