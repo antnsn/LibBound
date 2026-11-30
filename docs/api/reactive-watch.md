@@ -28,7 +28,9 @@ Bound.InstallReactiveWatch(ns, { {
 Unlike a buff, whether a spell can be used is not hidden in combat on Forever:
 `C_Spell.IsSpellUsable` gives plain booleans, and `SPELL_UPDATE_USABLE` fires when the answer changes
 (EllesmereUI and ForeverAuras rely on both). The watch asks on that event and on target, power,
-target health, stance and spell changes, folded into one pass per frame. A secret answer hides the
+target health, stance and spell changes and on `ACTIONBAR_UPDATE_USABLE`, folded into one pass per
+frame. In combat it also asks ten times a second (since 53): the event can come late after a block or
+dodge, so a proc shows within a tenth of a second whatever the events do. A secret answer hides the
 watch instead of guessing.
 
 - **Usable**: shown, with a lit border (classic) or the painting.
