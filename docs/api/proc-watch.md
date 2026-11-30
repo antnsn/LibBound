@@ -88,3 +88,11 @@ The options window gets a **Procs** page (after Extras) with one switch per watc
 
 - No Lua logic on the hidden values: no sound or card at N stacks; what you see is what the game draws.
 - wowbench only runs `initializeFrame` once with a stand-in button; whether the game hides the button when the buff is gone is an in-game check.
+
+## Bug reports (since 57)
+
+`/<slash> procs` prints each watch: whether the native container was set up, whether the art is in
+use and how many of its pictures the game has handed over, the Painted setting, the talent check,
+and any error the setup hit (Blizzard runs our setup through `securecall`, which hides errors). A
+picture handed over after the setup (when the buff first comes) switches the watch to the art then;
+until that, the plain icon shows with the art waiting over it.

@@ -48,7 +48,7 @@ function lib.InstallComboBar(ns, opts)
 	if d.comboBar == nil then d.comboBar = true end
 	if d.comboPulse == nil then d.comboPulse = true end
 	if d.comboAlways == nil then d.comboAlways = false end
-	d.cpPoint = d.cpPoint or { "CENTER", "UIParent", "CENTER", 0, -180 }
+	d.comboPoint = d.comboPoint or { "CENTER", "UIParent", "CENTER", 0, -180 }
 	ns.ComboPoints = lib.ComboPoints
 
 	local M = {}
@@ -139,8 +139,8 @@ function lib.InstallComboBar(ns, opts)
 		bar.pulse:SetLooping("BOUNCE")
 		local a = bar.pulse:CreateAnimation("Alpha")
 		a:SetFromAlpha(1); a:SetToAlpha(0.35); a:SetDuration(0.2); a:SetSmoothing("IN_OUT")
-		ns.MakeMovable(bar, "cpPoint")
-		ns.ApplyPoint(bar, "cpPoint")
+		ns.MakeMovable(bar, "comboPoint")
+		ns.ApplyPoint(bar, "comboPoint")
 		bar:EnableMouse(false)
 		bar:Hide()
 		local f = CreateFrame("Frame")

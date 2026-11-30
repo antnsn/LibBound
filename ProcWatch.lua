@@ -26,6 +26,8 @@
 -- 49): the game shows our button when it hands us the buff, and OnShow fires even in combat, so the
 -- sound needs no hidden value. A show that only comes from our own frame appearing (login, unlock,
 -- switching the look) is not the buff coming and stays quiet.
+-- /<slash> procs prints what each watch set up (since 57). The game may hand a picture's button over
+-- after the setup; the art then counts from that moment.
 -- The options get a "Procs" page with one switch per watch (ns.ProcWatchOptions, called by Options.lua).
 -- Built out of combat only (a /reload in combat waits). If the client has no AuraContainer the
 -- watches stay hidden (ns.procWatchNative == false).
@@ -58,7 +60,10 @@ function lib.InstallProcWatch(ns, list)
 			sortMethod = 0, sortDirection = 0,
 			candidateFilters = { includeSpellIDs = { [w.spell] = true } },
 			-- Blizzard runs this through securecall, which swallows errors: init sets a flag when done
-			initializeFrame = function(ab) pcall(init, ab) end,
+			initializeFrame = function(ab)
+				local ok, err = pcall(init, ab)
+				if not ok then w.initErr = tostring(err) end -- shown by /<slash> procs
+			end,
 		})
 		c:SetUnit("player")
 		c:SetShown(true)
@@ -127,6 +132,7 @@ function lib.InstallProcWatch(ns, list)
 				Alert(w, ab)
 			end
 			w.artStages[n or 1] = ab
+			if w.relayout then w.relayout() end -- handed over after the setup: switch to the art now
 			if not flip then return end
 			local played = pcall(function()
 				local ag = tex:CreateAnimationGroup()
@@ -169,7 +175,7 @@ function lib.InstallProcWatch(ns, list)
 			pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
 		end
 		local C = ns.UI.C
-		local ok = pcall(function()
+		local ok, nerr = pcall(function()
 			-- the classic look: the game's icon, pips and glow
 			local classic = CreateFrame("Frame", nil, w.frame)
 			classic:SetAllPoints(w.frame)
@@ -241,28 +247,52 @@ function lib.InstallProcWatch(ns, list)
 					for n = 1, #(w.art.stages or {}) do if n ~= loopAt then want = want + 1 end end
 					if loopAt then want = want + 1 end
 				end
-				local done = pcall(SetupArt, w)
+				local done, serr = pcall(SetupArt, w)
+				w.setupErr = not done and tostring(serr) or nil
 				local got = 0
 				for _ in pairs(w.artStages or {}) do got = got + 1 end
+				w.artWant, w.artDone = want, done
 				w.artOK = done and got == want and want > 0
-				if not w.artOK and w.artHolder then w.artHolder:Hide() end
+				if not done and w.artHolder then w.artHolder:Hide() end
 			end
 		end)
+		w.nativeErr = not ok and tostring(nerr) or nil
 		w.native = ok and w.iconButton ~= nil
 		ns.procWatchNative = w.native
 	end
 
-	local function UseArt(w) return w.artOK and ns.db[w.key .. "Art"] ~= false end
+	local function CountStages(w)
+		local got = 0
+		for _ in pairs(w.artStages or {}) do got = got + 1 end
+		return got
+	end
+	-- the game may hand over a picture's button later than the setup (when the buff first comes):
+	-- the art counts from then on
+	local function CheckArt(w)
+		if w.artOK or not w.artDone or not w.artWant or w.artWant == 0 then return end
+		if CountStages(w) == w.artWant then
+			w.artOK = true
+			if w.artHolder then w.artHolder:Show() end
+		end
+	end
+	local function UseArt(w) CheckArt(w); return w.artOK and ns.db[w.key .. "Art"] ~= false end
+	-- set up but its button not handed over yet: the art waits (shown, so the game can fill it)
+	-- and the plain icon stays until it comes
+	local function ArtPending(w)
+		return not w.artOK and w.artDone and (w.artWant or 0) > 0 and ns.db[w.key .. "Art"] ~= false
+	end
 
 	local function Layout(w)
 		local f, art = w.frame, UseArt(w)
-		local size = art and (w.art.size or SIZE) or SIZE
+		local pending = ArtPending(w)
+		local size = (art or pending) and (w.art.size or SIZE) or SIZE
 		f:SetSize(size, size + ((not art and w.max and w.max > 1) and (GAP + PIP_H) or 0))
 		w.sample:SetSize(size, size)
-		w.sample:SetTexture(art and (w.art.still or (w.art.stages and w.art.stages[#w.art.stages])) or w.icon or 134400)
-		if art then w.sample:SetTexCoord(0, 1, 0, 1) else w.sample:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+		local look = art or pending
+		w.sample:SetTexture(look and (w.art.still or (w.art.stages and w.art.stages[#w.art.stages])) or w.icon or 134400)
+		if look then w.sample:SetTexCoord(0, 1, 0, 1) else w.sample:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
 		if w.classic then w.classic:SetShown(not art) end
-		if w.artHolder then w.artHolder:SetShown(art and true or false) end
+		if w.artHolder then w.artHolder:SetShown(look and true or false) end
 	end
 
 	local function Update(w)
@@ -279,8 +309,24 @@ function lib.InstallProcWatch(ns, list)
 
 	function M:Update() for _, w in ipairs(watches) do SetupNative(w); Update(w) end end
 
+	-- /<slash> procs: what each watch set up, for a bug report
+	function ns.ProcReport()
+		for _, w in ipairs(watches) do
+			ns.Print(("%s: native %s, art %s (%d of %d pictures), painted %s, talent %s"):format(w.key,
+				tostring(w.native), tostring(w.artOK), CountStages(w), w.artWant or 0,
+				tostring(ns.db[w.key .. "Art"] ~= false), tostring(w.talentSeen)))
+			for _, k in ipairs({ "nativeErr", "setupErr", "initErr" }) do
+				if w[k] then ns.Print("  " .. k .. ": " .. w[k]) end
+			end
+		end
+	end
+
 	function M:Init()
 		for _, w in ipairs(watches) do
+			-- out of combat only: the frames that hold the game's aura buttons can't be shown or hidden in
+			-- combat. Art handed over in a fight therefore sits over the plain icon until that fight ends
+			-- (once per session at most); the next Update after combat switches to the art alone.
+			w.relayout = function() if not InCombatLockdown() and w.frame then Layout(w) end end
 			local point = w.key .. "Point"
 			local f = CreateFrame("Frame", ns.addonName .. Cap(w.key) .. "Watch", UIParent)
 			f:SetSize(SIZE, SIZE + (w.max and w.max > 1 and (GAP + PIP_H) or 0))

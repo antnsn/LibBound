@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 56
+local MAJOR, MINOR = "LibBound-1.0", 57
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -556,6 +556,8 @@ function lib.InstallSlash(ns, addonName, cfg)
 			end
 			ns.ShowGrid(ns.unlocked)
 		end, help = "grid [size]: snap to grid on/off or its size" },
+		procs = { fn = function() if ns.ProcReport then ns.ProcReport() else ns.Print("no proc watches in this addon") end end,
+			help = "what the proc watches set up (for a bug report)" },
 		minimap = { fn = function() ns.db.minimap = not ns.db.minimap; ns.Print("minimap button " .. OnOff(ns.db.minimap)) end,
 			help = "show or hide the minimap button" },
 		explain = { fn = function() ns.db.explain = not ns.db.explain; ns.Print("explanations in tooltips " .. OnOff(ns.db.explain)) end,
