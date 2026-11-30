@@ -53,7 +53,15 @@ The header comment:
 --   castIDs   optional spell IDs: casting one restarts the timer
 --   duration  seconds a cast lasts until the buff has been seen once
 --   ready     optional function -> false to keep the card from glowing
+--   art       optional painting { size, file, loop = { file, cols, rows, frames, duration } } (since 54)
 ```
+
+With `art` the player picks the look in `<key>Look`: `"card"` (default), `"icon"` (the game's icon
+alone, a lit border while it glows) or `"painted"` (the painting alone; its flipbook plays while it
+glows, so also when the buff is missing and can be cast; grey and still when missing and not ready).
+Icon and painting live in their own movable frame, `<frameName>Icon` at `<point without Point>IconPoint` (`battleShoutIconPoint`; default: the
+card's position), with the status line under it and its own cast overlay. `ns.BuffLookOption(p, UI, key)`
+adds a **Look** choice (Card, Default, Painted) to an options page; a switch applies at once.
 
 `castIDs` exists because Forever hides buffs from addons in combat: a buff cast mid-fight is only seen through `UNIT_SPELLCAST_SUCCEEDED`. The timer then runs for the buff's real duration from the last time it was read, or `duration` until then. A spell ID the addon can't read is ignored. `ready` errors and unreadable answers count as ready, so the glow shows rather than hides.
 
@@ -105,6 +113,7 @@ With `cast` set, the timer lays a [cast overlay](overlays.html) over its card. T
 
 ```lua
 ns.UpdateBuffTimers() -- Update every timer (after a "Keep" toggle, for example)
+ns.BuffLookOption(p, UI, key) -- the Look choice for a timer with art (since 54)
 ns.TestBuffTimer(key) -- the Test button on the Extras page
 lib.FormatTime(seconds) -- "m:ss"
 ```
