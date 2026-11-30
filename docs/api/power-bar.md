@@ -37,6 +37,7 @@ Call it from `Options.lua`, where its page should go among the addon's own pages
 | `powerVertical` | `false` | Stand it up: the art turned a quarter left (its left end at the bottom), the fill growing upward. Takes effect at once. |
 | `powerNumber` | `true` | The number on the bar. |
 | `powerAlways` | `false` | Also show it out of combat with nothing in it (still only while `active`). |
+| `powerLook` | `"skin"` | The bar's look: `"skin"` (painted in the addon's skin, plain in Blizzard and Flat), `"painted"` or `"flat"` whatever the skin. A **Look** choice on the bar's page; applies after a reload (since 52). |
 | `pbPoint` | `CENTER`, 0, -230 | Its place (movable, resizable). |
 
 ## What the player sees

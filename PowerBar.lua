@@ -4,7 +4,9 @@
 -- upward). Shown in combat or while there is any, or always if picked; movable and resizable
 -- like the cards, with its own options page.
 -- Looks: the addon's own skin gets the painted art; the Blizzard skin a plain bar with the game's
--- bar texture, the Flat skin a plain bar in flat colours (lib.BarLook in ComboBar.lua; the skin is fixed until a reload).
+-- bar texture, the Flat skin a plain bar in flat colours (lib.BarLook in ComboBar.lua). The player
+-- can pick the bar's look apart from the skin (powerLook: "skin", "painted" or "flat"; since 52).
+-- The look is fixed until a reload, like the skin.
 -- Rage the addon can't read (a secret value) still fills the bar and shows its number: the game
 -- draws a secret value it is handed. Only what needs comparing (the full glow) is left out then.
 --   Bound.InstallPowerBar(ns, {
@@ -37,7 +39,7 @@ function lib.InstallPowerBar(ns, opts)
 	local FILL = opts.fill or { 112, 44, 990, 84 }
 	local CW, CH = (opts.canvas or { 1024, 128 })[1], (opts.canvas or { 1024, 128 })[2]
 	local d = ns.defaults
-	for k, v in pairs({ powerBar = true, powerVertical = false, powerNumber = true, powerAlways = false }) do
+	for k, v in pairs({ powerBar = true, powerVertical = false, powerNumber = true, powerAlways = false, powerLook = "skin" }) do
 		if d[k] == nil then d[k] = v end
 	end
 	d.pbPoint = d.pbPoint or { "CENTER", "UIParent", "CENTER", 0, -230 }
@@ -192,8 +194,15 @@ function lib.InstallPowerBar(ns, opts)
 		bar.text:SetFont(look == "flat" and lib.FONTS.arialn or lib.FONTS.friz, 11, "OUTLINE")
 	end
 
+	-- the bar's own pick wins over the skin's
+	local function Look()
+		local pick = ns.db.powerLook
+		if pick == "painted" or pick == "flat" then return pick end
+		return lib.BarLook(ns)
+	end
+
 	function M:Init()
-		look = lib.BarLook(ns)
+		look = Look()
 		bar = CreateFrame("Frame", ns.addonName .. "PowerBar", UIParent)
 		bar:SetFrameStrata("MEDIUM")
 		bar.look = look
@@ -234,6 +243,31 @@ function lib.InstallPowerBar(ns, opts)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, W, "powerVertical", "Vertical", "Upright, filling from the bottom.")) + 6)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, W, "powerNumber", "Show the number")) + 6)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, W, "powerAlways", "Always show the bar", "Also out of combat with no " .. NOUN .. ".")) + 8)
+		-- the look: as the skin, or painted / flat whatever the skin (applies after a reload)
+		local LOOKS = { { "skin", "As the skin" }, { "painted", "Painted" }, { "flat", "Flat" } }
+		local names, keyOf, nameOf = {}, {}, {}
+		for _, l in ipairs(LOOKS) do names[#names + 1] = l[2]; keyOf[l[2]] = l[1]; nameOf[l[1]] = l[2] end
+		local about = {
+			skin = "Painted in the addon's own skin, plain in the Blizzard and Flat skins.",
+			painted = "The painted bar, whatever the skin.",
+			flat = "A plain bar in flat colours, whatever the skin.",
+		}
+		local function Current() return nameOf[ns.db.powerLook] and ns.db.powerLook or "skin" end
+		p:Add(select(2, UI.Cycle(p, p.y, "Look", names,
+			function() return nameOf[Current()] end,
+			function(n) ns.db.powerLook = keyOf[n]; p.lookRow.Sync() end,
+			function() return about[Current()] end)) + 4)
+		local pending = UI.Font(p, 12, UI.C.accent)
+		local reload = UI.Button(p, "Reload now", 120, 24)
+		reload:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, p.y)
+		reload:SetScript("OnClick", function() ReloadUI() end)
+		pending:SetPoint("TOPLEFT", 0, p.y - 5); pending:SetPoint("RIGHT", reload, "LEFT", -10, 0)
+		p.lookRow = UI.Syncer(function()
+			local changed = look ~= nil and Look() ~= look
+			pending:SetText(changed and "Reload to switch the bar's look." or "")
+			reload:SetShown(changed)
+		end)
+		p:Add(30)
 		p:Add(UI.Note(p, p.y, "Unlock frames to move the bar or scroll on it to resize it."))
 	end
 end
