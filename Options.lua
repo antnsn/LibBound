@@ -91,7 +91,11 @@ function lib.InstallWidgets(ns)
 			local d = Font(row, 12, C.dim)
 			d:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -3)
 			d:SetPoint("RIGHT", row, "RIGHT")
+			d:SetWidth(w - 26) -- so its height is known now: a description that wraps makes the row taller
+			d:SetJustifyH("LEFT")
 			d:SetText(desc)
+			local sh = d:GetStringHeight() or 0
+			if type(sh) == "number" and sh > 15 then h = math.ceil(26 + sh + 2); row:SetHeight(h) end
 		end
 		row.Sync = function() knob:SetShown(get() and true or false) end
 		row:SetScript("OnClick", function()
