@@ -435,6 +435,11 @@ function lib.InstallOptions(ns, cfg)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, CONTENT_W, "explain", "Explain things in tooltips",
 			"Plain-word help when you hover over a card or button. Turn it off once you know it all.")) + 6)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, CONTENT_W, "minimap", "Minimap button  (left-click options, shift-click unlock)")) + 6)
+		-- every buff card and its warnings wait while riding or in town (BuffTimer.lua)
+		local half = math.floor(CONTENT_W / 2)
+		UI.DBToggle(p, 0, p.y, half, "quietMounted", "Hide buff cards while mounted", nil, function() ns.UpdateBuffTimers(); ns.Refresh() end)
+		UI.DBToggle(p, half, p.y, CONTENT_W - half, "quietResting", "Hide them in cities and inns", nil, function() ns.UpdateBuffTimers(); ns.Refresh() end)
+		p:Add(30)
 	end
 
 	local function Select(i)

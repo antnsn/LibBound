@@ -25,6 +25,9 @@
 --             painting alone, moving while it can be cast). Icon and painting share their own frame
 --             (<frameName>Icon, position battleShoutIconPoint for battleShoutPoint) with the status under it.
 --             ns.BuffLookOption(p, UI, key) adds the choice to an options page.
+-- Shared settings quietMounted and quietResting (since 55): every buff card and its warnings wait
+-- while you ride, or while you are in a city or inn (resting); the group card too (BuffKey.lua).
+-- ns.BuffsAway() says whether that is now.
 -- Setting <key>Combat ("only in combat"): the card and its warnings only while in combat, for a
 -- buff that is cast in the fight (Battle Shout). Off or unset: out of combat as usual.
 local lib = LibStub("LibBound-1.0")
@@ -105,6 +108,21 @@ end
 function lib.InstallBuffTimers(ns)
 	local timers = {}
 
+	-- riding or in town: buff reminders wait (the player's choice; both off by default)
+	function ns.BuffsAway()
+		local db = ns.db
+		if not db then return false end
+		if db.quietMounted and IsMounted then
+			local ok, m = pcall(IsMounted)
+			if ok and not lib.IsSecret(m) and m then return true end
+		end
+		if db.quietResting and IsResting then
+			local ok, r = pcall(IsResting)
+			if ok and not lib.IsSecret(r) and r then return true end
+		end
+		return false
+	end
+
 	function ns.MakeBuffTimer(cfg)
 		local M = {}
 		ns.modules[#ns.modules + 1] = M
@@ -124,6 +142,7 @@ function lib.InstallBuffTimers(ns)
 		end
 		local expires, warned, buffIcon, had = nil, false, nil, false
 		local missing, reminded = false, false
+		local goneLater = false -- a "is gone" that came while riding or in town (quietMounted, quietResting)
 		local quietUntil = 0 -- right after login or zoning the aura list may not be filled in yet
 		local mode
 		local lastDuration = cfg.duration
@@ -141,7 +160,7 @@ function lib.InstallBuffTimers(ns)
 		end
 		local function Active() return not cfg.active or cfg.active() end
 		local function CombatOnly() return ns.db[key .. "Combat"] and true or false end
-		local function Quiet() return CombatOnly() and not ns.InCombat() end
+		local function Quiet() return (CombatOnly() and not ns.InCombat()) or ns.BuffsAway() end
 		-- an error or an answer it can't read counts as ready: the glow then shows, as before
 		local function Ready()
 			if not cfg.ready then return true end
@@ -210,7 +229,7 @@ function lib.InstallBuffTimers(ns)
 		local function Following() return ns.db[key] and ns.db[key .. "Keep"] and Active() end
 
 		local function Remind()
-			if CombatOnly() then return end -- the card in the fight is the reminder
+			if CombatOnly() or ns.BuffsAway() then return end -- the card in the fight is the reminder; riding or in town: later
 			if reminded or not missing or not Following() or GetTime() < quietUntil then return end
 			if ns.InCombat() or UnitIsDeadOrGhost("player") then return end
 			reminded = true
@@ -261,15 +280,23 @@ function lib.InstallBuffTimers(ns)
 			local b
 			for _, n in ipairs(Names()) do b = b or buffs[n] end
 			if b then
-				had, missing, reminded = true, false, false
+				had, missing, reminded, goneLater = true, false, false, false
 				if b.expires and b.expires > 0 then expires = b.expires end
 				if b.icon then buffIcon = b.icon end
 				if b.duration and b.duration > 0 then lastDuration = b.duration end
 			elseif not hidden and GetTime() >= quietUntil then
-				if had and cfg.sayGone and ns.db[key] and not ns.db[key .. "Keep"] and not Quiet() and not UnitIsDeadOrGhost("player") then
-					Notify(cfg.label .. " is gone")
+				if had and cfg.sayGone and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
+					if ns.BuffsAway() then goneLater = true -- riding or in town: say it when that ends
+					elseif not Quiet() then Notify(cfg.label .. " is gone") end
 				end
 				had, expires, warned, missing = false, nil, false, true
+			end
+			if goneLater and not ns.BuffsAway() then
+				goneLater = false
+				-- the same conditions as when it came: still wanted, not followed by Keep, alive
+				if missing and not Quiet() and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
+					Notify(cfg.label .. " is gone")
+				end
 			end
 			Check()
 		end
@@ -292,6 +319,9 @@ function lib.InstallBuffTimers(ns)
 			for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED" }) do
 				f:RegisterEvent(e)
 			end
+			-- getting on or off a mount, entering or leaving a city or inn (quietMounted, quietResting)
+			pcall(f.RegisterEvent, f, "PLAYER_MOUNT_DISPLAY_CHANGED")
+			pcall(f.RegisterEvent, f, "PLAYER_UPDATE_RESTING")
 			f:RegisterUnitEvent("UNIT_AURA", "player")
 			if cfg.castIDs then f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player") end
 			if cfg.ready then f:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player") end
@@ -299,6 +329,7 @@ function lib.InstallBuffTimers(ns)
 			f:SetScript("OnEvent", function(_, event, _, _, spellID)
 				if event == "UNIT_SPELLCAST_SUCCEEDED" then Cast(spellID) return end
 				if event == "UNIT_POWER_FREQUENT" then UpdateCard() return end
+				if event == "PLAYER_MOUNT_DISPLAY_CHANGED" then C_Timer.After(0.3, function() M:Update() end) end -- IsMounted can lag
 				if event == "PLAYER_ENTERING_WORLD" then
 					quietUntil = GetTime() + 5
 					C_Timer.After(5.5, function() M:Update() end)

@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 54
+local MAJOR, MINOR = "LibBound-1.0", 55
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -47,6 +47,8 @@ lib.SHARED_DEFAULTS = {
 	-- the group card (BuffKey.lua): who in the group lacks a group buff; an addon turns it on with
 	-- groupCard = true in its defaults and gives the toggle a place on its own page
 	gbPoint = { "CENTER", "UIParent", "CENTER", 250, 140 },
+	-- buff cards and their warnings wait while mounted / in a city or inn (since 55; BuffTimer.lua)
+	quietMounted = false, quietResting = false,
 }
 
 -- Secret values (hidden from addons in combat on Forever). Newer clients expose canaccessvalue,
