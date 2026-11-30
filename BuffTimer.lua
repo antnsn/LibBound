@@ -19,6 +19,12 @@
 --             Forever, so this is how a buff cast mid-fight is seen
 --   duration  seconds a cast lasts until the buff has been seen once (its real duration wins)
 --   ready     optional function -> false to keep the card from glowing (not enough rage yet)
+--   art       optional (since 54): a painting, { size = 56, file = still, loop = { file, cols, rows,
+--             frames, duration } }. The player then picks the look (<key>Look): "card" (the card,
+--             default), "icon" (the game's icon alone, lit while it can be cast) or "painted" (the
+--             painting alone, moving while it can be cast). Icon and painting share their own frame
+--             (<frameName>Icon, position battleShoutIconPoint for battleShoutPoint) with the status under it.
+--             ns.BuffLookOption(p, UI, key) adds the choice to an options page.
 -- Setting <key>Combat ("only in combat"): the card and its warnings only while in combat, for a
 -- buff that is cast in the fight (Battle Shout). Off or unset: out of combat as usual.
 local lib = LibStub("LibBound-1.0")
@@ -30,6 +36,72 @@ local function FormatTime(s)
 end
 lib.FormatTime = FormatTime
 
+-- the icon or painting alone (a buff timer with art): the same methods as a card, so the timer
+-- drives either. look() says which: "icon" (the game's icon, a lit border while it glows) or
+-- "painted" (the painting; its flipbook plays while it glows, the still otherwise).
+function lib.MakeLookFrame(name, art, look)
+	local S = art.size or 56
+	local c = CreateFrame("Frame", name, UIParent)
+	c:SetSize(S, S); c:SetFrameStrata("LOW"); c:Hide()
+	local isz = math.floor(S * 0.75)
+	local icon = c:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("CENTER"); icon:SetSize(isz, isz); icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	local border = c:CreateTexture(nil, "OVERLAY")
+	border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border"); border:SetBlendMode("ADD")
+	border:SetVertexColor(1, 0.85, 0.3, 1); border:SetPoint("CENTER"); border:SetSize(isz * 1.8, isz * 1.8)
+	local paint = c:CreateTexture(nil, "ARTWORK")
+	paint:SetAllPoints(); paint:SetTexture(art.file)
+	local loop
+	if art.loop then
+		local l = art.loop
+		local ok = pcall(function()
+			local ag = paint:CreateAnimationGroup()
+			local fb = ag:CreateAnimation("FlipBook")
+			fb:SetFlipBookRows(l.rows); fb:SetFlipBookColumns(l.cols)
+			fb:SetFlipBookFrames(l.frames); fb:SetDuration(l.duration or 4)
+			ag:SetLooping("REPEAT")
+			loop = ag
+		end)
+		if not ok then loop = nil end
+	end
+	local status = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	status:SetPoint("TOP", c, "BOTTOM", 0, -1)
+	status:SetShadowColor(0, 0, 0, 1); status:SetShadowOffset(1, -1)
+	local faded, glowing = false, false
+	-- the sheet only while its flipbook plays (a sheet without one shows every frame at once)
+	local function Animate(on)
+		if on and loop then
+			if loop:IsPlaying() then return end
+			paint:SetTexture(art.loop.file); loop:Play()
+			if loop:IsPlaying() then return end
+		end
+		if loop then loop:Stop() end
+		paint:SetTexture(art.file)
+	end
+	local function Draw()
+		local painted = look() == "painted"
+		icon:SetShown(not painted); paint:SetShown(painted)
+		icon:SetDesaturated(faded)
+		border:SetShown(not painted and glowing)
+		-- the painting moves while it can be cast (also when the buff is missing: that is the call
+		-- to act), and stands still and grey only when it is missing and can't be cast yet
+		paint:SetDesaturated(faded and not glowing)
+		Animate(painted and glowing and c:IsShown())
+	end
+	function c:SetIcon(t) icon:SetTexture(t) end
+	function c:SetTitle() end
+	function c:SetStatus(t, urgent)
+		status:SetText(t or "")
+		if urgent then status:SetTextColor(1, 0.35, 0.3) else status:SetTextColor(1, 0.93, 0.8) end
+	end
+	function c:SetFaded(on) faded = on and true or false; Draw() end
+	function c:Glow(on) glowing = on and true or false; Draw() end
+	c:SetScript("OnShow", Draw)
+	c:SetScript("OnHide", function() Animate(false) end)
+	c.icon, c.paint, c.border, c.statusText, c.loop = icon, paint, border, status, function() return loop end
+	return c
+end
+
 function lib.InstallBuffTimers(ns)
 	local timers = {}
 
@@ -39,6 +111,17 @@ function lib.InstallBuffTimers(ns)
 		timers[cfg.key] = M
 		local key = cfg.key
 		local card, overlay
+		local compact, compactOverlay -- the icon or painting alone (cfg.art)
+		-- the icon frame's position: <point minus "Point">IconPoint (ends in Point: Reset positions knows it)
+		local iconPoint = cfg.point:gsub("Point$", "") .. "IconPoint"
+		if cfg.art then
+			local d = ns.defaults
+			if d[key .. "Look"] == nil then d[key .. "Look"] = "card" end
+			local p = d[cfg.point]
+			if d[iconPoint] == nil then
+				d[iconPoint] = type(p) == "table" and { unpack(p) } or { "CENTER", "UIParent", "CENTER", 0, 0 }
+			end
+		end
 		local expires, warned, buffIcon, had = nil, false, nil, false
 		local missing, reminded = false, false
 		local quietUntil = 0 -- right after login or zoning the aura list may not be filled in yet
@@ -89,20 +172,38 @@ function lib.InstallBuffTimers(ns)
 		end
 
 		local function SyncOverlay()
-			if not overlay or InCombatLockdown() then return end
+			if InCombatLockdown() then return end
 			local spell = (mode == "countdown" or mode == "gone") and cfg.cast and cfg.cast() or nil
-			overlay:Sync(spell, "player", cfg.explain)
+			if overlay then overlay:Sync(spell, "player", cfg.explain) end
+			if compactOverlay then compactOverlay:Sync(spell, "player", cfg.explain) end
 		end
 
+		local function Look()
+			if not compact then return "card" end
+			local l = ns.db[key .. "Look"]
+			if l == "icon" or l == "painted" then return l end
+			return "card"
+		end
+		local function View() return Look() == "card" and card or compact end
+		-- what the card shows goes to the icon frame too, so a switch of look shows the same
+		local function SetIcon(t) card:SetIcon(t); if compact then compact:SetIcon(t) end end
+		local function SetStatus(t, u) card:SetStatus(t, u); if compact then compact:SetStatus(t, u) end end
+		local function SetFaded(on) card:SetFaded(on); if compact then compact:SetFaded(on) end end
+
+		local shownLook
 		local function SetMode(m)
+			local look = Look()
 			-- the overlay follows even when the look stays (combat hid it; the armor choice changed)
-			if m == mode then
-				if m and m ~= "unlocked" then card:Glow(Ready()) end -- rage comes and goes
+			if m == mode and look == shownLook then
+				if m and m ~= "unlocked" then View():Glow(Ready()) end -- rage comes and goes
 				SyncOverlay()
 				return
 			end
-			mode = m
-			if m then card:Show(); card:Glow(m ~= "unlocked" and Ready()) else card:Glow(false); card:Hide() end
+			mode, shownLook = m, look
+			local v = View()
+			local other = v == card and compact or (v ~= card and card) or nil
+			if other then other:Glow(false); other:Hide() end
+			if m then v:Show(); v:Glow(m ~= "unlocked" and Ready()) else v:Glow(false); v:Hide() end
 			SyncOverlay()
 		end
 
@@ -119,18 +220,18 @@ function lib.InstallBuffTimers(ns)
 		local function UpdateCard()
 			if not card then return end
 			local db = ns.db
-			card:SetIcon(buffIcon or cfg.icon)
+			SetIcon(buffIcon or cfg.icon)
 			if ns.unlocked then
-				SetMode("unlocked"); card:SetFaded(false); card:SetStatus("5:00 left")
+				SetMode("unlocked"); SetFaded(false); SetStatus("5:00 left")
 				return
 			end
 			local left = expires and (expires - GetTime())
 			if not Active() or Quiet() then
 				SetMode(nil)
 			elseif db[key] and db[key .. "Icon"] and warned and left and left > 0 then
-				SetMode("countdown"); card:SetFaded(false); card:SetStatus(FormatTime(left) .. " left")
+				SetMode("countdown"); SetFaded(false); SetStatus(FormatTime(left) .. " left")
 			elseif Following() and missing and not expires and GetTime() >= quietUntil then
-				SetMode("gone"); card:SetFaded(true); card:SetStatus(GoneText(), true)
+				SetMode("gone"); SetFaded(true); SetStatus(GoneText(), true)
 			else
 				SetMode(nil)
 			end
@@ -211,11 +312,20 @@ function lib.InstallBuffTimers(ns)
 			ns.MakeMovable(card, cfg.point)
 			ns.ApplyPoint(card, cfg.point)
 			if cfg.cast then overlay = ns.CastOverlay(card) end
+			if cfg.art then
+				compact = lib.MakeLookFrame(cfg.frameName .. "Icon", cfg.art, Look)
+				ns.MakeMovable(compact, iconPoint)
+				ns.ApplyPoint(compact, iconPoint)
+				if cfg.cast then compactOverlay = ns.CastOverlay(compact) end
+			end
+			-- once a second while the card or the icon frame shows (the countdown)
 			local acc = 0
-			card:SetScript("OnUpdate", function(_, elapsed)
+			local function Tick(_, elapsed)
 				acc = acc + elapsed
 				if acc >= 1 then acc = 0; Check() end
-			end)
+			end
+			card:SetScript("OnUpdate", Tick)
+			if compact then compact:SetScript("OnUpdate", Tick) end
 			C_Timer.NewTicker(5, Check)
 			quietUntil = GetTime() + 5
 			C_Timer.After(5.5, function() M:Update() end)
@@ -224,12 +334,31 @@ function lib.InstallBuffTimers(ns)
 
 		M.Test = function() NotifyLeft(ns.db[key .. "Minutes"] * 60) end
 		M.Card = function() return card end
+		M.Compact = function() return compact end
+		M.View = function() return View() end
 		M.Overlay = function() return overlay end
 		M.Mode = function() return mode end
 		return M
 	end
 
 	function ns.UpdateBuffTimers() for _, t in pairs(timers) do t:Update() end end
+
+	-- the look of a timer with art: Card, Default (the game's icon) or Painted
+	function ns.BuffLookOption(p, UI, key)
+		local LOOKS = { { "card", "Card" }, { "icon", "Default" }, { "painted", "Painted" } }
+		local names, keyOf, nameOf = {}, {}, {}
+		for _, l in ipairs(LOOKS) do names[#names + 1] = l[2]; keyOf[l[2]] = l[1]; nameOf[l[1]] = l[2] end
+		local about = {
+			card = "The card, with the buff's name and time.",
+			icon = "The game's icon alone, lit while you can cast it; the time under it.",
+			painted = "The painting alone, moving while you can cast it; the time under it.",
+		}
+		local function Current() return nameOf[ns.db[key .. "Look"]] and ns.db[key .. "Look"] or "card" end
+		p:Add(select(2, UI.Cycle(p, p.y, "Look", names,
+			function() return nameOf[Current()] end,
+			function(n) ns.db[key .. "Look"] = keyOf[n]; if timers[key] then timers[key]:Update() end end,
+			function() return about[Current()] end)) + 6)
+	end
 	function ns.TestBuffTimer(key) if timers[key] then timers[key].Test() end end
 	ns.buffTimers = timers
 
