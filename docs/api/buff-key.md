@@ -40,6 +40,10 @@ Each press casts one spell, the first that applies:
 1. **A card.** The first shown [cast overlay](overlays.html) in `ns.overlays` (creation order): the key runs that overlay's `macrotext`, the same as clicking the card.
 2. **A group buff.** For each entry of `ns.groupBuffs` in order: the highest known rank of `list`, on the first group member who can get it and is missing it.
 
+3. **The idle cast** (LibBound 59 and later). When neither applies and the addon set `ns.buffKeyIdle`, the macro text it returns. Packbound uses it to swap between Aspect of the Cheetah (or the Pack) and the hunter's fighting aspect. Return `nil` or `""` for nothing.
+
+**In combat** the key does nothing, unless the addon set `ns.buffKeyCombat` (LibBound 59 and later): a function, read out of combat, that returns a macro the key runs in combat. Packbound returns `/cast !Aspect of the Hawk` (its fighting aspect; the `!` keeps a press from turning it off). It must be safe to press again and again.
+
 When nothing applies, a press prints `nothing to buff right now.`
 
 ### The rule for cards
