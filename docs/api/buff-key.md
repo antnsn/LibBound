@@ -44,8 +44,6 @@ Each press casts one spell, the first that applies:
 
 **In combat** the key does nothing, unless the addon set `ns.buffKeyCombat` (LibBound 59 and later): a function, read out of combat, that returns a macro the key runs in combat. Packbound returns `/cast !Aspect of the Hawk` (its fighting aspect; the `!` keeps a press from turning it off). It must be safe to press again and again.
 
-**Refreshing** (LibBound 60 and later): the key rewrites its macro twice a second, on group and combat changes, and right after every press. `ns.RefreshBuffKey()` rewrites it now (out of combat), for an addon whose idle cast names a unit that just changed (Packbound's star on the ammo vendor: target, mouseover, nameplates).
-
 When nothing applies, a press prints `nothing to buff right now.`
 
 ### The rule for cards
