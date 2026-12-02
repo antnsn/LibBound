@@ -20,6 +20,12 @@
 --       its rank's spell level: not on a group with someone more than 10 levels below it), when
 --       known and its reagent is in the bags (else nil). Cast first, on a party or raid subgroup
 --       where at least ns.db.prayerMin (default 3, 0 = never) need the buff, you included.
+--   ns.buffKeyIdle = function() return "/cast ..." end  -- optional (LibBound 59): what a press casts
+--     when nothing above applies (Packbound: swap between a travel aspect and a fighting one); nil
+--     or "" for nothing. Called out of combat only, like the rest.
+--   ns.buffKeyCombat = function() return "/cast !Aspect of the Hawk" end  -- optional (LibBound 59): a
+--     macro the key runs in combat instead of nothing (Packbound: the fighting aspect). Read out of
+--     combat and kept for the next fight; it must be safe to press again and again.
 -- An addon with its own buff key turns this one off: Bound:NewAddon(name, ns, { buffKey = false, ... }).
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
@@ -192,6 +198,10 @@ function lib.InstallBuffKey(ns)
 				end
 			end
 		end
+		if ns.buffKeyIdle then
+			local ok, idle = pcall(ns.buffKeyIdle)
+			if ok and type(idle) == "string" then return idle end
+		end
 		return ""
 	end
 
@@ -247,6 +257,8 @@ function lib.InstallBuffKey(ns)
 		Set("macrotext", kind == "macro" and what or "")
 		Set("spell", kind == "spell" and what.spell or nil)
 		Set("unit", kind == "spell" and what.unit or nil)
+		local cok, cm = pcall(function() return ns.buffKeyCombat and ns.buffKeyCombat() end)
+		Set("combatmacro", cok and type(cm) == "string" and cm or "")
 	end
 
 	function ns.BindBuffKey()
@@ -261,9 +273,21 @@ function lib.InstallBuffKey(ns)
 		btn = CreateFrame("Button", ns.addonName .. "BuffKey", UIParent, "SecureActionButtonTemplate, SecureHandlerStateTemplate")
 		btn:RegisterForClicks("AnyDown", "AnyUp")
 		btn:SetAttribute("type", "macro")
-		-- off in combat, secure (a card's macro may have no [nocombat]: pet calls, feeding)
-		btn:SetAttribute("_onstate-boundcombat",
-			[[ self:SetAttribute("type", (newstate == 1 or newstate == "1") and "none" or (self:GetAttribute("cbtype") or "macro")) ]])
+		-- off in combat, secure (a card's macro may have no [nocombat]: pet calls, feeding), unless the
+		-- addon gave a combat macro: then that; out of combat Lua rewrites macrotext right away
+		btn:SetAttribute("_onstate-boundcombat", [[
+			if newstate == 1 or newstate == "1" then
+				local cm = self:GetAttribute("combatmacro")
+				if cm and cm ~= "" then
+					self:SetAttribute("type", "macro")
+					self:SetAttribute("macrotext", cm)
+				else
+					self:SetAttribute("type", "none")
+				end
+			else
+				self:SetAttribute("type", self:GetAttribute("cbtype") or "macro")
+			end
+		]])
 		RegisterStateDriver(btn, "boundcombat", "[combat] 1; 0")
 		btn:SetAttribute("macrotext", "")
 		btn:SetScript("PostClick", function(self, _, down)
