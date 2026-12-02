@@ -26,6 +26,8 @@
 --   ns.buffKeyCombat = function() return "/cast !Aspect of the Hawk" end  -- optional (LibBound 59): a
 --     macro the key runs in combat instead of nothing (Packbound: the fighting aspect). Read out of
 --     combat and kept for the next fight; it must be safe to press again and again.
+--   ns.RefreshBuffKey()  -- (LibBound 60) rewrite the key's macro now, out of combat, e.g. when a
+--     unit the idle cast names changes; the key also rewrites it right after every press.
 -- An addon with its own buff key turns this one off: Bound:NewAddon(name, ns, { buffKey = false, ... }).
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
@@ -261,6 +263,8 @@ function lib.InstallBuffKey(ns)
 		Set("combatmacro", cok and type(cm) == "string" and cm or "")
 	end
 
+	function ns.RefreshBuffKey() M:Update() end
+
 	function ns.BindBuffKey()
 		if not btn then return end
 		if InCombatLockdown() then bindLater = true return end
@@ -293,6 +297,8 @@ function lib.InstallBuffKey(ns)
 		btn:SetScript("PostClick", function(self, _, down)
 			local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
 			if (down and not useDown) or (not down and useDown) then return end -- the phase that didn't act
+			-- what it cast may be done now (a marker set, a buff up): don't run the same macro again
+			C_Timer.After(0, function() M:Update() end)
 			if self:GetAttribute("cbtype") ~= "spell" and (self:GetAttribute("macrotext") or "") == ""
 				and not InCombatLockdown() then
 				ns.Print("nothing to buff right now.")
