@@ -245,10 +245,14 @@ function lib.InstallSkin(ns, opts)
 		frame:SetBackdropColor(b.bg[1], b.bg[2], b.bg[3], alpha or 0.92)
 		frame:SetBackdropBorderColor(unpack(b.border))
 	end
-	local function FrameTitle(frame)
+	-- a small frame's title; place = true puts it at the shared spot (TITLE_X, TITLE_Y from the top
+	-- left) so every small panel lines up (since 63)
+	local TITLE_X, TITLE_Y = 8, -6 -- Cleanse.lua's INSET
+	local function FrameTitle(frame, place)
 		local t = frame:CreateFontString(nil, "OVERLAY")
 		SetFont(t, "title", 11)
 		t:SetTextColor(unpack(C.accent))
+		if place then t:SetPoint("TOPLEFT", frame, "TOPLEFT", TITLE_X, TITLE_Y) end
 		return t
 	end
 	local function RowBg(row)

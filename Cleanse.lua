@@ -1011,8 +1011,7 @@ function lib.InstallCleanse(ns, cfg)
 		frame:SetFrameStrata("LOW")
 		frame:Hide()
 		ns.UI.Box(frame, 0.85)
-		title = ns.UI.FrameTitle(frame)
-		title:SetPoint("TOPLEFT", INSET, -7)
+		title = ns.UI.FrameTitle(frame, true) -- the shared spot: (8, -6), INSET from the left
 		title:SetPoint("RIGHT", frame, "RIGHT", -INSET, 0) -- a long title is cut at the edge, not drawn past it
 		title:SetJustifyH("LEFT")
 		title:SetWordWrap(false)

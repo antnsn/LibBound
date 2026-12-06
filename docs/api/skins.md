@@ -135,7 +135,7 @@ Colors that carry meaning stay the same in every skin: red for missing or runnin
 | `Watermark(parent, size, alpha)` | The faint emblem (`Logo256`). |
 | `Crest(parent, size, alphaScale)` | The skin's crest in the bottom-right corner, or `nil` when the skin has none. |
 | `Box(frame, alpha)` | The `box` backdrop on a `BackdropTemplate` frame. |
-| `FrameTitle(frame)` | A small title font string. |
+| `FrameTitle(frame, place)` | A small title font string. `place = true` (since 63) anchors it at the shared spot, 8 px in and 6 px down from the top left, so small panels line up. |
 | `RowBg(row)` | A `C.row` background. |
 | `Highlight(frame, alpha)` | A mouse-over highlight texture. |
 | `IconBorder(frame)` | A black 1 px frame around an icon, in flat skins only. |

@@ -28,6 +28,8 @@
 -- Shared settings quietMounted and quietResting (since 55): every buff card and its warnings wait
 -- while you ride, or while you are in a city or inn (resting); the group card too (BuffKey.lua).
 -- ns.BuffsAway() says whether that is now.
+-- The card's two looks (Card.lua, since 63): the countdown is INFO (nothing to do yet), the "has run
+-- out" card ACTION (rebuff now); the unlocked sample shows as INFO. card:SetUrgent is set here.
 -- Setting <key>Combat ("only in combat"): the card and its warnings only while in combat, for a
 -- buff that is cast in the fight (Battle Shout). Off or unset: out of combat as usual.
 local lib = LibStub("LibBound-1.0")
@@ -99,6 +101,7 @@ function lib.MakeLookFrame(name, art, look)
 	end
 	function c:SetFaded(on) faded = on and true or false; Draw() end
 	function c:Glow(on) glowing = on and true or false; Draw() end
+	function c:SetUrgent() end -- the card's ACTION/INFO look: the icon and painting have their own (glow)
 	c:SetScript("OnShow", Draw)
 	c:SetScript("OnHide", function() Animate(false) end)
 	c.icon, c.paint, c.border, c.statusText, c.loop = icon, paint, border, status, function() return loop end
@@ -208,6 +211,7 @@ function lib.InstallBuffTimers(ns)
 		local function SetIcon(t) card:SetIcon(t); if compact then compact:SetIcon(t) end end
 		local function SetStatus(t, u) card:SetStatus(t, u); if compact then compact:SetStatus(t, u) end end
 		local function SetFaded(on) card:SetFaded(on); if compact then compact:SetFaded(on) end end
+		local function SetUrgent(on) card:SetUrgent(on); if compact then compact:SetUrgent(on) end end
 
 		local shownLook
 		local function SetMode(m)
@@ -241,16 +245,16 @@ function lib.InstallBuffTimers(ns)
 			local db = ns.db
 			SetIcon(buffIcon or cfg.icon)
 			if ns.unlocked then
-				SetMode("unlocked"); SetFaded(false); SetStatus("5:00 left")
+				SetMode("unlocked"); SetFaded(false); SetUrgent(false); SetStatus("5:00 left")
 				return
 			end
 			local left = expires and (expires - GetTime())
 			if not Active() or Quiet() then
 				SetMode(nil)
 			elseif db[key] and db[key .. "Icon"] and warned and left and left > 0 then
-				SetMode("countdown"); SetFaded(false); SetStatus(FormatTime(left) .. " left")
+				SetMode("countdown"); SetFaded(false); SetUrgent(false); SetStatus(FormatTime(left) .. " left")
 			elseif Following() and missing and not expires and GetTime() >= quietUntil then
-				SetMode("gone"); SetFaded(true); SetStatus(GoneText(), true)
+				SetMode("gone"); SetFaded(true); SetUrgent(true); SetStatus(GoneText(), true)
 			else
 				SetMode(nil)
 			end

@@ -5,7 +5,12 @@
 -- LibBound adds the shared pages itself: "Extras" (buff key, Well Rested, Well Fed,
 -- Carrot on a Stick, then the addon's own extras), "Procs" (ProcWatch.lua), "Group" (who buffs the group, only for an addon
 -- whose group buffs have assignment slots) and "Skin" (the skin, explanations, the minimap button). lib.InstallOptions(ns, { header = "Mage helper", launcher = "one line for Settings",
---   extras = function(UI, page, width) end -- more sections on the Extras page })
+--   extras = function(UI, page, width) end, -- more sections on the Extras page
+--   groups = { { "You", { "Self buffs", ... } }, { "General", { "Extras", "Skin" } } } -- optional:
+--     the sidebar in titled groups, by page title; pages no group names come first, untitled })
+-- Widgets: UI.Toggle/DBToggle rows have row:SetDepends(fn) (greyed out while fn() is false);
+-- UI.Cycle shows segments for two to four short values, else a dropdown; UI.Slider shows its range
+-- and takes a typed value (click the number); UI.QuietButton is a text button for secondary actions.
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
@@ -53,6 +58,23 @@ function lib.InstallWidgets(ns)
 	end
 	UI.Button = Button
 
+	-- A quiet text button for secondary actions (no fill, dim text; brighter with a line on hover)
+	local function QuietButton(parent, text, w, h)
+		local b = CreateFrame("Button", nil, parent)
+		b:SetSize(w, h or 24)
+		b.label = Font(b, 12, C.dim)
+		b.label:SetPoint("LEFT", 6, 0); b.label:SetPoint("RIGHT", -6, 0)
+		b.label:SetJustifyH("CENTER"); b.label:SetWordWrap(false)
+		b.label:SetText(text)
+		local line = Tex(b, "ARTWORK", C.border)
+		line:SetPoint("BOTTOMLEFT", 6, 3); line:SetPoint("BOTTOMRIGHT", -6, 3); line:SetHeight(1)
+		b.SetLabel = function(self, t) self.label:SetText(t) end
+		b:SetScript("OnEnter", function(self) self.label:SetTextColor(unpack(C.text)); line:SetColorTexture(unpack(C.accent)) end)
+		b:SetScript("OnLeave", function(self) self.label:SetTextColor(unpack(C.dim)); line:SetColorTexture(unpack(C.border)) end)
+		return b
+	end
+	UI.QuietButton = QuietButton
+
 	-- Toggle with label and optional description. Returns the row and its height.
 	local function Toggle(page, x, y, w, label, desc, get, set)
 		local h = desc and 40 or 26
@@ -97,14 +119,25 @@ function lib.InstallWidgets(ns)
 			local sh = d:GetStringHeight() or 0
 			if type(sh) == "number" and sh > 15 then h = math.ceil(26 + sh + 2); row:SetHeight(h) end
 		end
-		row.Sync = function() knob:SetShown(get() and true or false) end
+		-- row:SetDepends(fn): greyed out and not clickable while fn() is false (a setting that only
+		-- does something when another one is on); returns the row
+		row.depends, row.off = false, false
+		row.SetDepends = function(self, fn) self.depends = fn; self.Sync(); return self end
+		row.Sync = function()
+			knob:SetShown(get() and true or false)
+			row.off = row.depends and not row.depends() and true or false
+			row:SetAlpha(row.off and 0.4 or 1)
+		end
 		row:SetScript("OnClick", function()
+			if row.off then return end
 			local v = not get()
 			set(v)
 			PlaySound(v and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
-			row.Sync(); ns.Refresh()
+			-- every control syncs: one that depends on this toggle greys out or comes back
+			if opt.win and opt.win.Sync then opt.win.Sync() else row.Sync() end
+			ns.Refresh()
 		end)
-		row:SetScript("OnEnter", function() text:SetTextColor(1, 1, 1) end)
+		row:SetScript("OnEnter", function() if not row.off then text:SetTextColor(1, 1, 1) end end)
 		row:SetScript("OnLeave", function() text:SetTextColor(unpack(C.text)) end)
 		opt.controls[#opt.controls + 1] = row
 		return row, h
@@ -120,7 +153,8 @@ function lib.InstallWidgets(ns)
 	local function Slider(page, y, label, key, minV, maxV, step, suffix)
 		local title = Font(page, 14, C.text)
 		title:SetPoint("TOPLEFT", 0, y)
-		title:SetText(label)
+		-- the range beside the label, dim: what the ends of the track mean
+		title:SetText(label .. "  " .. Hex(C.dim) .. minV .. "-" .. maxV .. (suffix or "") .. "|r")
 		local value = Font(page, 14, C.accent)
 		value:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
 		value:SetJustifyH("RIGHT")
@@ -155,39 +189,178 @@ function lib.InstallWidgets(ns)
 			value:SetText(ns.db[key] .. (suffix or ""))
 			syncing = false
 		end
+		-- click the value to type one: Enter sets it (rounded to the step, kept in range), Esc cancels
+		local hit = CreateFrame("Button", nil, page)
+		hit:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y + 2)
+		hit:SetSize(80, 20)
+		local box = CreateFrame("EditBox", nil, page)
+		box:SetAutoFocus(false); box:SetSize(70, 20)
+		box:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y + 2)
+		box:SetJustifyH("RIGHT"); box:SetTextInsets(4, 4, 2, 2)
+		UI.SetFont(box, "ui", 12); box:SetTextColor(unpack(C.text))
+		Tex(box, "BACKGROUND", C.button):SetAllPoints(); UI.Border(box)
+		box:Hide()
+		local function Close() box:ClearFocus(); box:Hide(); value:Show() end
+		hit:SetScript("OnClick", function()
+			value:Hide(); box:Show(); box:SetText(tostring(ns.db[key] or "")); box:SetFocus(); box:HighlightText()
+		end)
+		hit:SetScript("OnEnter", function() value:SetTextColor(1, 1, 1) end)
+		hit:SetScript("OnLeave", function() value:SetTextColor(unpack(C.accent)) end)
+		box:SetScript("OnEnterPressed", function(self)
+			local v = tonumber(self:GetText())
+			if v then
+				v = math.max(minV, math.min(maxV, math.floor(v / step + 0.5) * step))
+				s:SetValue(v) -- saves through OnValueChanged
+			end
+			Close()
+		end)
+		box:SetScript("OnEscapePressed", Close)
+		box:SetScript("OnEditFocusLost", Close)
 		opt.controls[#opt.controls + 1] = s
 		return s, 46
 	end
 
-	-- "Label        < Value >" selector. Left-click next, right-click previous.
+	-- One shared dropdown list per options window: opened under a selector, closed by a pick,
+	-- a click outside, or the options window closing
+	local function DropList()
+		if opt.list then return opt.list end
+		local catcher = CreateFrame("Button", nil, UIParent)
+		catcher:SetAllPoints(UIParent); catcher:SetFrameStrata("FULLSCREEN_DIALOG"); catcher:Hide()
+		local list = CreateFrame("Frame", nil, catcher)
+		list:SetFrameStrata("FULLSCREEN_DIALOG"); list:SetFrameLevel(catcher:GetFrameLevel() + 5)
+		Tex(list, "BACKGROUND", { C.button[1], C.button[2], C.button[3], 1 }):SetAllPoints()
+		UI.Border(list)
+		list.rows, list.catcher = {}, catcher
+		list.Close = function() catcher:Hide() end
+		catcher:SetScript("OnClick", list.Close)
+		list.Open = function(anchor, values, current, onPick)
+			local w = anchor:GetWidth()
+			for i, v in ipairs(values) do
+				local r = list.rows[i]
+				if not r then
+					r = CreateFrame("Button", nil, list)
+					r:SetHeight(22)
+					r.hl = Tex(r, "BACKGROUND", C.hover); r.hl:SetAllPoints(); r.hl:Hide()
+					r.text = Font(r, 13, C.text); r.text:SetPoint("LEFT", 10, 0); r.text:SetPoint("RIGHT", -10, 0)
+					r.text:SetJustifyH("LEFT"); r.text:SetWordWrap(false)
+					r:SetScript("OnEnter", function(self) self.hl:Show() end)
+					r:SetScript("OnLeave", function(self) self.hl:Hide() end)
+					list.rows[i] = r
+				end
+				r:SetPoint("TOPLEFT", 1, -1 - (i - 1) * 22); r:SetPoint("RIGHT", list, "RIGHT", -1, 0)
+				r.text:SetText(v)
+				r.text:SetTextColor(unpack(v == current and C.accent or C.text))
+				r:SetScript("OnClick", function() list.Close(); onPick(v) end)
+				r:Show()
+			end
+			for i = #values + 1, #list.rows do list.rows[i]:Hide() end
+			list:SetSize(w, #values * 22 + 2)
+			list:ClearAllPoints(); list:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+			catcher:Show()
+		end
+		opt.list = list
+		return list
+	end
+
+	-- A choice: "Label   [segments]" for two to four short values (all visible, one click), else
+	-- "Label   [Value  v]" that opens a list. Right-click or the mouse wheel steps through either.
+	-- note() (optional) is a dim line under the label. Height 34. The signature and the height
+	-- did not change when the "< Value >" button went: every caller works as before.
 	local function Cycle(page, y, label, values, get, set, note, labelColor)
 		local text = Font(page, 14, labelColor or C.text)
 		text:SetPoint("TOPLEFT", 0, note and y or (y - 5))
 		text:SetText(label)
-		local b = Button(page, "", 190, 26)
-		b:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
-		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		local function Pick(v) set(v); if opt.win and opt.win.Sync then opt.win.Sync() end; ns.Refresh() end
+		local function Step(d)
+			if #values == 0 then return end
+			local cur, idx = get(), 1
+			for i, v in ipairs(values) do if v == cur then idx = i end end
+			Pick(values[(idx - 1 + d) % #values + 1])
+		end
+		-- segments when every value fits: measure with a throwaway font string
+		local probe = Font(page, 12, C.text)
+		local widths, total = {}, 0
+		for i, v in ipairs(values) do
+			probe:SetText(v)
+			local sw = probe:GetStringWidth()
+			if type(sw) ~= "number" or sw <= 0 then sw = #tostring(v) * 7 end
+			widths[i] = math.ceil(sw) + 22; total = total + widths[i]
+		end
+		probe:Hide()
+		local maxSeg = CONTENT_W - 170
+		local ctl
+		if #values >= 2 and #values <= 4 and total <= maxSeg then
+			ctl = CreateFrame("Frame", nil, page)
+			local segW = math.max(190, total)
+			ctl:SetSize(segW, 26)
+			ctl:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
+			Tex(ctl, "BACKGROUND", C.button):SetAllPoints()
+			UI.Border(ctl)
+			local extra = math.floor((segW - total) / #values)
+			local x, segs = 0, {}
+			for i, v in ipairs(values) do
+				local sb = CreateFrame("Button", nil, ctl)
+				sb:SetPoint("TOPLEFT", x, 0); sb:SetSize(widths[i] + extra, 26)
+				x = x + widths[i] + extra
+				sb.bg = Tex(sb, "BACKGROUND", C.selected or C.hover); sb.bg:SetPoint("TOPLEFT", 1, -1); sb.bg:SetPoint("BOTTOMRIGHT", -1, 1)
+				sb.bar = Tex(sb, "ARTWORK", C.accent); sb.bar:SetPoint("BOTTOMLEFT", 1, 1); sb.bar:SetPoint("BOTTOMRIGHT", -1, 1); sb.bar:SetHeight(2)
+				sb.text = Font(sb, 12, C.dim); sb.text:SetPoint("CENTER"); sb.text:SetText(v)
+				if i > 1 then
+					local div = Tex(sb, "ARTWORK", C.border); div:SetPoint("TOPLEFT", 0, -4); div:SetPoint("BOTTOMLEFT", 0, 4); div:SetWidth(1)
+				end
+				sb:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				sb:SetScript("OnClick", function(_, mouse) if mouse == "RightButton" then Step(-1) else Pick(v) end end)
+				sb:SetScript("OnEnter", function(self) if not self.on then self.text:SetTextColor(unpack(C.text)) end end)
+				sb:SetScript("OnLeave", function(self) if not self.on then self.text:SetTextColor(unpack(C.dim)) end end)
+				segs[i] = sb
+			end
+			ctl.Paint = function()
+				local cur = get()
+				for i, sb in ipairs(segs) do
+					sb.on = values[i] == cur
+					sb.bg:SetShown(sb.on); sb.bar:SetShown(sb.on)
+					sb.text:SetTextColor(unpack(sb.on and C.accent or C.dim))
+				end
+			end
+		else
+			ctl = CreateFrame("Button", nil, page)
+			ctl:SetSize(190, 26)
+			ctl:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
+			ctl.bg = Tex(ctl, "BACKGROUND", C.button); ctl.bg:SetAllPoints()
+			UI.Border(ctl)
+			ctl.value = Font(ctl, 13, C.text); ctl.value:SetPoint("LEFT", 10, 0); ctl.value:SetPoint("RIGHT", -24, 0)
+			ctl.value:SetJustifyH("LEFT"); ctl.value:SetWordWrap(false)
+			local arrow = ctl:CreateTexture(nil, "ARTWORK")
+			arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+			arrow:SetSize(22, 22); arrow:SetPoint("RIGHT", -2, 0)
+			ctl:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			ctl:SetScript("OnClick", function(self, mouse)
+				if mouse == "RightButton" then Step(-1) return end
+				DropList().Open(self, values, get(), Pick)
+			end)
+			ctl:SetScript("OnEnter", function(self) self.bg:SetColorTexture(unpack(C.hover)) end)
+			ctl:SetScript("OnLeave", function(self) self.bg:SetColorTexture(unpack(C.button)) end)
+			ctl.Paint = function() ctl.value:SetText(get() or "None") end
+		end
+		ctl:EnableMouseWheel(true)
+		ctl:SetScript("OnMouseWheel", function(_, d) Step(d > 0 and -1 or 1) end)
+		-- the label stops short of the control: a long one is cut, never drawn under it
+		text:SetPoint("RIGHT", ctl, "LEFT", -12, 0)
+		text:SetJustifyH("LEFT"); text:SetWordWrap(false)
 		local noteText
 		if note then
 			noteText = Font(page, 12, C.dim)
 			noteText:SetPoint("TOPLEFT", text, "BOTTOMLEFT", 0, -3)
-			noteText:SetWidth(CONTENT_W - 200)
+			noteText:SetPoint("RIGHT", ctl, "LEFT", -12, 0)
 			noteText:SetJustifyH("LEFT")
 			noteText:SetWordWrap(false)
 		end
-		b.Sync = function(self)
-			self:SetLabel(Hex(C.dim) .. "<|r   " .. (get() or "None") .. "   " .. Hex(C.dim) .. ">|r")
+		ctl.Sync = function()
+			ctl.Paint()
 			if noteText then noteText:SetText(note() or "") end
 		end
-		b:SetScript("OnClick", function(self, mouse)
-			local cur, idx = get(), 1
-			for i, v in ipairs(values) do if v == cur then idx = i end end
-			idx = (mouse == "RightButton") and (idx - 2) % #values + 1 or idx % #values + 1
-			set(values[idx])
-			self:Sync(); ns.Refresh()
-		end)
-		opt.controls[#opt.controls + 1] = b
-		return b, 34
+		opt.controls[#opt.controls + 1] = ctl
+		return ctl, 34
 	end
 
 	local function Section(page, y, text)
@@ -405,7 +578,7 @@ function lib.InstallOptions(ns, cfg)
 	end
 
 	local function BuildSkin()
-		local p = UI.NewPage("Skin", "How " .. title .. "'s frames look. A new skin applies after a reload.")
+		local p = UI.NewPage("Skin", "How " .. title .. "'s frames look; a new skin applies after a reload. Red means missing or running low in every skin.")
 		local names, keyOf = {}, {}
 		for _, key in ipairs(UI.SkinOrder) do
 			local n = UI.Skins[key].name
@@ -433,12 +606,12 @@ function lib.InstallOptions(ns, cfg)
 			reload:SetShown(changed)
 		end)
 		p:Add(30)
-		p:Add(UI.Note(p, p.y, "Colours that carry meaning stay the same in every skin: red for missing or running low.") + 10)
 		-- the general switches live here, where there is room (Extras fills up with addon extras)
 		p:Add(UI.Section(p, p.y, "General") + 2)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, CONTENT_W, "explain", "Explain things in tooltips",
 			"Plain-word help when you hover over a card or button. Turn it off once you know it all.")) + 6)
-		p:Add(select(2, UI.DBToggle(p, 0, p.y, CONTENT_W, "minimap", "Minimap button  (left-click options, shift-click unlock)")) + 6)
+		p:Add(select(2, UI.DBToggle(p, 0, p.y, CONTENT_W, "minimap", "Minimap button",
+			"Left-click opens these options, shift-click unlocks the frames.")) + 6)
 		-- every buff card and its warnings wait while riding or in town (BuffTimer.lua)
 		local half = math.floor(CONTENT_W / 2)
 		UI.DBToggle(p, 0, p.y, half, "quietMounted", "Hide buff cards while mounted", nil, function() ns.UpdateBuffTimers(); ns.Refresh() end)
@@ -446,7 +619,34 @@ function lib.InstallOptions(ns, cfg)
 		p:Add(30)
 	end
 
+	-- Run from git (the version is still the packager's placeholder), a shown page measures what is
+	-- on it and says in chat when something runs past its bottom or past the right edge: pages
+	-- don't scroll, so that text would sit on the footer. Players never see this.
+	local devCopy = (C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(ns.addonName, "Version") or ""):find("@", 1, true)
+	local measured = {}
+	local function Measure(pg)
+		local f = pg.frame
+		local bottom, right = f:GetBottom(), f:GetRight()
+		if not (bottom and right) or measured[pg] then return end
+		measured[pg] = true
+		local low, wide = bottom, right
+		local function Look(r)
+			if r.IsShown and not r:IsShown() then return end
+			local b, rr = r:GetBottom(), r:GetRight()
+			if b and b < low then low = b end
+			if rr and rr > wide then wide = rr end
+		end
+		for _, r in ipairs({ f:GetRegions() }) do Look(r) end
+		for _, c in ipairs({ f:GetChildren() }) do
+			Look(c)
+			for _, r in ipairs({ c:GetRegions() }) do Look(r) end
+		end
+		if bottom - low > 1 then ns.Print(("layout: page %q runs %d px past its bottom."):format(pg.title, math.floor(bottom - low + 0.5))) end
+		if wide - right > 1 then ns.Print(("layout: page %q runs %d px past its right edge."):format(pg.title, math.floor(wide - right + 0.5))) end
+	end
+
 	local function Select(i)
+		if devCopy and opt.pages[i] then C_Timer.After(0, function() Measure(opt.pages[i]) end) end
 		for j, pg in ipairs(opt.pages) do
 			pg.frame:SetShown(j == i)
 			local nb = navButtons[j]
@@ -473,7 +673,7 @@ function lib.InstallOptions(ns, cfg)
 		tinsert(UISpecialFrames, win:GetName()) -- Escape closes it
 		UI.Skin(win, title)
 		-- the class crest in the corner where the skin has one, else the emblem, faint, in the middle
-		if not UI.Crest(win, 300) then
+		if not UI.Crest(win, 300, 0.4) then -- fainter than on cards: text sits on top of it
 			local wm = UI.Watermark(win, 300, 0.06)
 			wm:SetPoint("CENTER", win, "CENTER", SIDE_W / 2, -10)
 		end
@@ -521,12 +721,46 @@ function lib.InstallOptions(ns, cfg)
 		if lib.AssignPage then lib.AssignPage(ns, UI, CONTENT_W) end -- "Group": who buffs the group (Assign.lua)
 		BuildSkin()
 
+		-- cfg.groups = { { "You", { "Self buffs", "Combat", ... } }, ... }: the sidebar in titled groups,
+		-- pages in the order the groups list them. Pages no group names come first, without a title.
 		local pages = opt.pages
-		local step = math.min(36, math.floor((HEIGHT - HEADER_H - FOOTER_H - 20) / #pages))
+		local groupOf, posOf, heads = {}, {}, {}
+		for gi, g in ipairs(cfg.groups or {}) do
+			for k, pageTitle in ipairs(g[2]) do groupOf[pageTitle] = gi; posOf[pageTitle] = k end
+		end
+		if cfg.groups then
+			local order = {}
+			for i, pg in ipairs(pages) do order[pg] = i end
+			table.sort(pages, function(a, b)
+				local ga, gb = groupOf[a.title] or 0, groupOf[b.title] or 0
+				if ga ~= gb then return ga < gb end
+				local pa, pb = posOf[a.title] or 0, posOf[b.title] or 0 -- the order the group lists them in
+				if pa ~= pb then return pa < pb end
+				return order[a] < order[b]
+			end)
+			local seen = {}
+			for _, pg in ipairs(pages) do
+				local gi = groupOf[pg.title]
+				if gi and not seen[gi] then seen[gi] = true; heads[#heads + 1] = gi end
+			end
+		end
+		local HEAD_H = 22
+		local avail = HEIGHT - HEADER_H - FOOTER_H - 20 - #heads * HEAD_H
+		local step = math.min(36, math.floor(avail / #pages))
+		local yNav, lastGroup = -10, nil
 		for i, pg in ipairs(pages) do
+			local gi = groupOf[pg.title]
+			if gi and gi ~= lastGroup then
+				local gh = Title(side, 10, C.dim)
+				gh:SetPoint("TOPLEFT", 18, yNav - 8)
+				gh:SetText(cfg.groups[gi][1]:upper())
+				yNav = yNav - HEAD_H
+			end
+			lastGroup = gi
 			local nb = CreateFrame("Button", nil, side)
 			nb:SetSize(SIDE_W - 1, step - 2)
-			nb:SetPoint("TOPLEFT", 0, -10 - (i - 1) * step)
+			nb:SetPoint("TOPLEFT", 0, yNav)
+			yNav = yNav - step
 			nb.bg = nb:CreateTexture(nil, "BACKGROUND")
 			nb.bg:SetTexture(TEX.navHighlight)
 			nb.bg:SetBlendMode("ADD"); nb.bg:SetVertexColor(unpack(C.navGlow))
@@ -546,9 +780,18 @@ function lib.InstallOptions(ns, cfg)
 		local fl = Tex(footer, "ARTWORK", C.border); fl:SetPoint("TOPLEFT"); fl:SetPoint("TOPRIGHT"); fl:SetHeight(1)
 		local move = UI.Button(footer, "Unlock frames", 150, 28)
 		move:SetPoint("LEFT", 16, 0)
-		local reset = UI.Button(footer, "Reset positions", 150, 28)
+		-- Reset is quiet and asks for a second click: it throws away every frame position
+		local reset = UI.QuietButton(footer, "Reset positions", 130, 28)
 		reset:SetPoint("LEFT", move, "RIGHT", 8, 0)
-		reset:SetScript("OnClick", function() ns.ResetPositions() end)
+		reset.armed = false
+		local function Disarm() reset.armed = false; reset:SetLabel("Reset positions") end
+		reset:SetScript("OnClick", function(self)
+			if self.armed then Disarm(); ns.ResetPositions() return end
+			local token = GetTime()
+			self.armed = token; self:SetLabel("Click again to reset")
+			C_Timer.After(4, function() if reset.armed == token then Disarm() end end)
+		end)
+		reset:HookScript("OnHide", Disarm)
 		local hint = Font(footer, 12, C.dim)
 		hint:SetPoint("LEFT", reset, "RIGHT", 14, 0)
 		hint:SetText("Unlock shows every frame to drag into place. Lock brings this window back.")
@@ -572,6 +815,7 @@ function lib.InstallOptions(ns, cfg)
 			Select(math.min(ns.db.optionsPage or 1, #pages))
 		end)
 		win:SetScript("OnHide", function()
+			if opt.list then opt.list.Close() end
 			for _, b in ipairs(opt.capturers) do if b.capturing then b.Stop() end end
 		end)
 	end
