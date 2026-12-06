@@ -149,7 +149,7 @@ A full-width slider bound to `ns.db[key]`, the label on the left (with the range
 local button, h = UI.Cycle(page, y, label, values, get, set, note, labelColor)
 ```
 
-A choice. Since 63: two to four values that fit beside the label show as segments (all visible, one click picks); more or longer values show as a dropdown field that opens a list. Right-click or the mouse wheel steps to the previous or next value in both. Before 63 it was a `< Value >` button. `get()` returns the current value (shown as `None` when `nil`), `set(value)` stores it. `note` is an optional function returning a dim line under the label. `labelColor` is an optional color table. Height 34.
+A choice. Since 63: two to four values that fit beside the label show as segments (all visible, one click picks); more or longer values show as a dropdown field that opens a list. Right-click or the mouse wheel steps to the previous or next value in both. Before 63 it was a `< Value >` button. Since 64 the look is rebuilt when the `values` table changes (a caller that refills it, like Stormbound's learned totems, gets segments or a dropdown to match), and the returned control carries `values`, `labelText` and `GetValueText()`. `get()` returns the current value (shown as `None` when `nil`), `set(value)` stores it. `note` is an optional function returning a dim line under the label. `labelColor` is an optional color table. Height 34.
 
 ### UI.Section
 
