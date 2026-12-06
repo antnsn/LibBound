@@ -765,16 +765,21 @@ function lib.InstallOptions(ns, cfg)
 				if gi and not seen[gi] then seen[gi] = true; heads[#heads + 1] = gi end
 			end
 		end
-		local HEAD_H = 22
+		-- a group title reads as a title, not a page: small, upper case, in the accent colour, with a
+		-- rule to the edge and room above it; the pages under it sit further in
+		local HEAD_H = 28
+		local itemX = #heads > 0 and 24 or 18
 		local avail = HEIGHT - HEADER_H - FOOTER_H - 20 - #heads * HEAD_H
 		local step = math.min(36, math.floor(avail / #pages))
 		local yNav, lastGroup = -10, nil
 		for i, pg in ipairs(pages) do
 			local gi = groupOf[pg.title]
 			if gi and gi ~= lastGroup then
-				local gh = Title(side, 10, C.dim)
-				gh:SetPoint("TOPLEFT", 18, yNav - 8)
+				local gh = Title(side, 10, C.accent)
+				gh:SetPoint("BOTTOMLEFT", side, "TOPLEFT", 12, yNav - HEAD_H + 6)
 				gh:SetText(cfg.groups[gi][1]:upper())
+				local rule = Tex(side, "ARTWORK", C.border)
+				rule:SetPoint("LEFT", gh, "RIGHT", 6, 0); rule:SetPoint("RIGHT", side, "RIGHT", -12, 0); rule:SetHeight(1)
 				yNav = yNav - HEAD_H
 			end
 			lastGroup = gi
@@ -788,7 +793,7 @@ function lib.InstallOptions(ns, cfg)
 			if UI.IsFlat() then nb.bg:SetBlendMode("BLEND") end
 			nb.bg:SetAllPoints(); nb.bg:Hide()
 			nb.bar = Tex(nb, "ARTWORK", C.accent); nb.bar:SetPoint("TOPLEFT"); nb.bar:SetPoint("BOTTOMLEFT"); nb.bar:SetWidth(3); nb.bar:Hide()
-			nb.text = Font(nb, step < 30 and 13 or 14, C.dim); nb.text:SetPoint("LEFT", 18, 0); nb.text:SetText(pg.title)
+			nb.text = Font(nb, step < 30 and 13 or 14, C.dim); nb.text:SetPoint("LEFT", itemX, 0); nb.text:SetText(pg.title)
 			nb:SetScript("OnClick", function() Select(i) end)
 			nb:SetScript("OnEnter", function(self) if not pg.frame:IsShown() then self.text:SetTextColor(unpack(C.text)) end end)
 			nb:SetScript("OnLeave", function(self) if not pg.frame:IsShown() then self.text:SetTextColor(unpack(C.dim)) end end)
