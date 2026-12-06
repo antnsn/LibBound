@@ -36,6 +36,7 @@ Bound.InstallOptions(ns, cfg)
 | --- | --- |
 | `cfg.header` | Text in the window header, next to the logo. Default: the addon's title. |
 | `cfg.launcher` | One line for the launcher in the game's Settings > AddOns list. `Type /cmd in chat to open the options.` is added. |
+| `cfg.groups` | Optional, since 63: `{ { "You", { "Self buffs", "Combat" } }, { "General", { "Extras", "Skin" } } }`. The sidebar gets a small title per group and the pages follow the order the groups list them in; a page no group names comes first, without a title. Without `groups` the sidebar is one flat list, as before. |
 | `cfg.extras` | `function(UI, page, width)`: more sections at the bottom of the shared Extras page. The page is 494 px high and the shared sections use most of it: keep an extra to a row or two. Pages don't scroll: whatever runs past the bottom is drawn over the footer. |
 
 Call it last, after every file has added its pages. It defines `ns.ToggleOptions()` and registers the Settings launcher. The window is built the first time it opens.
@@ -45,7 +46,7 @@ Call it last, after every file has added its pages. It defines `ns.ToggleOptions
 - 760 x 620, named `<Addon>Options`, strata `DIALOG`, movable by its header, closed by Escape.
 - Header: the logo (`Logo64`, through `ns.SetEmblem`), `cfg.header`, the version from the `.toc`.
 - Sidebar: one button per page, in this order: the addon's pages (`ns.optionPages`), then **Extras**, then **Skin**.
-- Footer: **Unlock frames** / **Lock frames**, **Reset positions** and a hint. **Unlock frames** hides the window while the frames are unlocked; locking them (the grid bar's Lock, `/<slash> lock`) brings it back. Since LibBound 47; before, closing the window locked them.
+- Footer: **Unlock frames** / **Lock frames**, **Reset positions** (a quiet text button since 63: the first click says *Click again to reset*, a second click within 4 seconds resets) and a hint. **Unlock frames** hides the window while the frames are unlocked; locking them (the grid bar's Lock, `/<slash> lock`) brings it back. Since LibBound 47; before, closing the window locked them.
 - The skin's crest in the corner, or the faint emblem when the skin has no crest.
 - The last page shown is saved in `ns.db.optionsPage`.
 - On every open, every control's `Sync` runs, so widgets show the current settings.
@@ -122,7 +123,9 @@ The usable page width: 538 pixels.
 local row, h = UI.DBToggle(page, x, y, w, key, label, desc, onSet)
 ```
 
-A checkbox bound to `ns.db[key]`. `desc` is an optional second line in dim text; `onSet(value)` runs after the setting changes. Height 40 with `desc`, else 26. A click plays the checkbox sound and calls `ns.Refresh()`.
+A checkbox bound to `ns.db[key]`. `desc` is an optional second line in dim text; `onSet(value)` runs after the setting changes. Height 40 with `desc`, else 26. A click plays the checkbox sound, syncs every control in the window and calls `ns.Refresh()`.
+
+`row:SetDepends(fn)` (since 63) greys the row out and ignores clicks while `fn()` is false: for a setting that only does something when another is on. Place the dependent row under its parent, indented (`x = 22`). Returns the row.
 
 ### UI.Toggle
 
@@ -138,7 +141,7 @@ The same with your own `get()` and `set(value)`, for a value that isn't a plain 
 local slider, h = UI.Slider(page, y, label, key, minV, maxV, step, suffix)
 ```
 
-A full-width slider bound to `ns.db[key]`, the label on the left and the value plus `suffix` on the right. The mouse wheel steps it. A change calls `ns.Refresh()`. Height 46.
+A full-width slider bound to `ns.db[key]`, the label on the left (with the range, dim, since 63) and the value plus `suffix` on the right. The mouse wheel steps it. Clicking the value opens a box to type one: Enter sets it (rounded to `step`, kept in range), Esc cancels. A change calls `ns.Refresh()`. Height 46.
 
 ### UI.Cycle
 
@@ -146,7 +149,7 @@ A full-width slider bound to `ns.db[key]`, the label on the left and the value p
 local button, h = UI.Cycle(page, y, label, values, get, set, note, labelColor)
 ```
 
-A `Label   < Value >` selector: left-click picks the next value in `values`, right-click the previous. `get()` returns the current value (shown as `None` when `nil`), `set(value)` stores it. `note` is an optional function returning a dim line under the label. `labelColor` is an optional color table. Height 34.
+A choice. Since 63: two to four values that fit beside the label show as segments (all visible, one click picks); more or longer values show as a dropdown field that opens a list. Right-click or the mouse wheel steps to the previous or next value in both. Before 63 it was a `< Value >` button. `get()` returns the current value (shown as `None` when `nil`), `set(value)` stores it. `note` is an optional function returning a dim line under the label. `labelColor` is an optional color table. Height 34.
 
 ### UI.Section
 
@@ -192,6 +195,14 @@ local button = UI.Button(parent, text, w, h)
 ```
 
 A button in the skin (the game's panel button, or a flat one in a flat skin). `h` defaults to 24. `button:SetLabel(text)` changes the text.
+
+### UI.QuietButton
+
+```lua
+local button = UI.QuietButton(parent, text, w, h)
+```
+
+Since 63. A text-only button for secondary or risky actions (Reset positions): dim text, brighter with an accent line on hover. `button:SetLabel(text)`.
 
 ### UI.Syncer
 

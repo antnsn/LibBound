@@ -10,6 +10,16 @@
 --   breathe = true        the edge itself breathes while the card glows
 -- Texture names are files in the addon's Media folder. Quiet on purpose: no flicker, no swelling.
 -- card:SetIcon(tex), SetTitle(text), SetStatus(text, urgent), SetFaded(on), Glow(on), SetExplain(text)
+-- Two looks (since 63): ACTION (something to do now: the edge in the skin's glowEdge, the title
+-- lifted toward white, the panel at full strength) and INFO (a running timer, nothing to do yet: a
+-- dimmer edge and rules, a dimmer title and status, the panel a little more see-through). By
+-- default a card is ACTION while it glows or its status is urgent (SetStatus(text, true)), INFO
+-- otherwise. card:SetUrgent(true|false) fixes the look from code (the buff timers: countdown = INFO,
+-- "has run out" = ACTION); SetUrgent(nil) goes back to the default. card.IsUrgent() says which look
+-- shows. Optional skin tokens (worked out from title/gilt/giltFaint/status/panel when missing):
+-- card.titleAction, card.titleInfo, card.edgeInfo, card.statusInfo, card.panelInfoAlpha.
+-- lib.FitLabel(fontString, width, text, short) (since 63): a small label under an icon kept to the
+-- icon's width: one line, `short` (or the first word) when `text` is too wide, cut at the edge after that.
 -- ns.MakeCard(name, { width = 230, clickable = false }): clickable cards take clicks while locked
 -- (the addon sets OnMouseUp); other cards only take mouse-over and the right button (left clicks
 -- go through to the world under them)
@@ -103,6 +113,25 @@ function lib.MakeDismissable(ns, c)
 	lib.CardMouse(ns, c)
 end
 
+-- a small label under an icon, one line, no wider than the icon: the full text when it fits, else
+-- `short` (or the first word), else the game cuts it at the edge. Plain strings only (no secrets).
+function lib.FitLabel(fs, width, text, short)
+	text = text or ""
+	fs:SetWordWrap(false)
+	if fs.SetMaxLines then fs:SetMaxLines(1) end
+	fs:SetWidth(0) -- unbounded while measuring (GetStringWidth on clients without the Unbounded one)
+	fs:SetText(text)
+	local measure = fs.GetUnboundedStringWidth or fs.GetStringWidth
+	local ok, w = pcall(measure, fs)
+	fs:SetWidth(width)
+	if text == "" or not ok or type(w) ~= "number" or w <= width then return end
+	fs:SetText(short or text:match("^(%S+)") or text)
+end
+
+local function Mix(c, to, k) -- colour c moved k of the way to colour `to`
+	return { c[1] + (to[1] - c[1]) * k, c[2] + (to[2] - c[2]) * k, c[3] + (to[3] - c[3]) * k, c[4] or 1 }
+end
+
 function lib.InstallCards(ns)
 	local MEDIA = ns.MEDIA
 	local CARD = setmetatable({}, { __index = function(_, k) return ns.UI.CARD[k] end })
@@ -142,11 +171,13 @@ function lib.InstallCards(ns)
 		light:SetPoint("TOPLEFT", 1, -1); light:SetPoint("TOPRIGHT", -1, -1); light:SetHeight(H * 0.6)
 		light:SetColorTexture(1, 1, 1, 1)
 		SetGradient(light, CARD.light, { CARD.light[1], CARD.light[2], CARD.light[3], 0 })
+		local rules = {}
 		local function Rule(p1, p2, horizontal)
 			local t = c:CreateTexture(nil, "BACKGROUND", nil, 4)
 			t:SetColorTexture(unpack(CARD.giltFaint))
 			t:SetPoint(p1[1], p1[2], p1[3]); t:SetPoint(p2[1], p2[2], p2[3])
 			if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+			rules[#rules + 1] = t
 		end
 		Rule({ "TOPLEFT", 4, -4 }, { "TOPRIGHT", -4, -4 }, true)
 		Rule({ "BOTTOMLEFT", 4, 4 }, { "BOTTOMRIGHT", -4, 4 }, true)
@@ -239,7 +270,40 @@ function lib.InstallCards(ns)
 		status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3); status:SetPoint("RIGHT", c, "RIGHT", -10, 0)
 		status:SetJustifyH("LEFT"); status:SetTextColor(unpack(CARD.status)); status:SetWordWrap(false)
 
+		-- the two looks (ACTION / INFO), from the skin's own colours when it has no tokens for them
+		local panelC, giltFaintC = CARD.panel, CARD.giltFaint
+		local LOOK = {
+			action = {
+				edge = CARD.glowEdge or CARD.gilt,
+				title = CARD.titleAction or Mix(CARD.title, { 1, 1, 1 }, 0.4),
+				status = CARD.status,
+				rule = giltFaintC,
+				panelA = panelC[4] or 1,
+			},
+			info = {
+				edge = CARD.edgeInfo or Mix(CARD.gilt, panelC, 0.35),
+				title = CARD.titleInfo or Mix(CARD.title, panelC, 0.25),
+				status = CARD.statusInfo or Mix(CARD.status, panelC, 0.2),
+				rule = { giltFaintC[1], giltFaintC[2], giltFaintC[3], (giltFaintC[4] or 1) * 0.6 },
+				panelA = (panelC[4] or 1) * (CARD.panelInfoAlpha or 0.82),
+			},
+		}
+
 		local faded, glowing = false, false
+		local statusUrgent, urgentSet = false, nil -- urgentSet: SetUrgent's choice, nil = by glow/status
+		local function IsUrgent()
+			if urgentSet ~= nil then return urgentSet end
+			return glowing or statusUrgent
+		end
+		local function Look()
+			local L = IsUrgent() and LOOK.action or LOOK.info
+			outer:SetColorTexture(unpack(L.edge))
+			inner:SetColorTexture(panelC[1], panelC[2], panelC[3], L.panelA)
+			for _, t in ipairs(rules) do t:SetColorTexture(unpack(L.rule)) end
+			title:SetTextColor(L.title[1], L.title[2], L.title[3])
+			local s = statusUrgent and CARD.urgent or L.status
+			status:SetTextColor(s[1], s[2], s[3])
+		end
 		local function Light()
 			if rays then
 				rays:SetVertexColor(unpack(faded and CARD.raysFaded or CARD.rays))
@@ -259,16 +323,20 @@ function lib.InstallCards(ns)
 					rimPulse:Stop(); rim:SetAlpha(0)
 				end
 			end
-			if not rays and not rim then
-				outer:SetColorTexture(unpack(glowing and not faded and CARD.glowEdge or CARD.gilt))
-			end
+			Look() -- the edge follows the look (ACTION: glowEdge; INFO: dimmer)
 		end
 
 		function c:SetIcon(tex) icon:SetTexture(tex) end
 		function c:SetTitle(text) title:SetText(text or "") end
 		function c:SetStatus(text, urgent)
 			status:SetText(text or "")
-			status:SetTextColor(unpack(urgent and CARD.urgent or CARD.status))
+			statusUrgent = urgent and true or false
+			Look()
+		end
+		-- true: ACTION look, false: INFO look, nil: by glow and urgent status (the default)
+		function c:SetUrgent(on)
+			if on == nil then urgentSet = nil else urgentSet = on and true or false end
+			Look()
 		end
 		function c:SetFaded(on)
 			faded = on and true or false
@@ -298,6 +366,8 @@ function lib.InstallCards(ns)
 		c.icon, c.titleText, c.statusText = icon, title, status
 		c.IsGlowing = function() return glowing end
 		c.IsFaded = function() return faded end
+		c.IsUrgent = function() return IsUrgent() end
+		Look()
 		lib.MakeDismissable(ns, c)
 		return c
 	end

@@ -97,6 +97,18 @@ card:Glow(on)
 
 Turns the card's "needs you" look on or off. With a `burst` skin the light behind the icon turns and breathes; with `breathe` the rim breathes; with neither, the outer edge takes the skin's `card.glowEdge` color. A faded card does not animate.
 
+### SetUrgent(on)
+
+```lua
+card:SetUrgent(on) -- true, false or nil
+```
+
+Since 63. A card has two looks. **Action** (something to do now): the outer edge in `card.glowEdge`, a brighter title, the panel at full alpha. **Info** (a running timer, nothing to do yet): a dimmer edge, title and status, the panel a little more see-through. Without a call, a card is Action while it glows (`Glow(true)`) or its status is urgent, else Info. `SetUrgent(true|false)` fixes the look; `nil` goes back to that rule. `card.IsUrgent()` says which look shows. The buff timers set it: countdown = Info, "has run out" = Action. Optional skin tokens: `card.titleAction`, `titleInfo`, `edgeInfo`, `statusInfo`, `panelInfoAlpha`; without them the colors are derived from `title`, `gilt`, `status`, `panel` and `glowEdge`.
+
+### lib.FitLabel(fontString, width, text, short)
+
+Since 63. Keeps a small label under an icon on one line within `width`: the full `text` when it fits, else `short` (or the first word); the game cuts what is still too wide.
+
 ### SetExplain(text)
 
 ```lua
