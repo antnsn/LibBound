@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 61
+local MAJOR, MINOR = "LibBound-1.0", 62
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -403,11 +403,8 @@ function lib.InstallMovers(ns)
 		for _, m in ipairs(ns.movers) do
 			local f = m.frame
 			f:EnableMouse(ns.unlocked or f.clickable == true); f:EnableMouseWheel(ns.unlocked)
-			-- locked again: cards with an explanation keep their tooltip, still without clicks
-			-- (clickable cards keep both)
-			if not ns.unlocked and f.explain and f.SetMouseMotionEnabled and not f.clickable then
-				f:SetMouseMotionEnabled(true); f:SetMouseClickEnabled(false)
-			end
+			-- locked again: cards keep hover and the right button (dismiss), left clicks go through (Card.lua)
+			if f.Dismiss then lib.CardMouse(ns, f) end
 		end
 		ShowGrid(ns.unlocked)
 		ns.Print(ns.unlocked and ("unlocked: drag the frames, scroll on one to resize it. Lock them again when done."
@@ -443,6 +440,11 @@ function lib.InstallOverlays(ns)
 		b:SetAttribute("_onstate-boundcombat", [[ if newstate == 1 or newstate == "1" then self:Hide() end ]])
 		RegisterStateDriver(b, "boundcombat", "[combat] 1; 0")
 		b:SetAttribute("type", "macro")
+		b:SetAttribute("macrotext2", "") -- the right button casts nothing: it dismisses the card (Card.lua)
+		b:SetScript("PostClick", function(_, button)
+			if button == "RightButton" and owner.Dismiss then owner:Dismiss() end
+		end)
+		owner.overlay = b
 		b:Hide()
 		ns.overlays = ns.overlays or {}
 		ns.overlays[#ns.overlays + 1] = b -- the buff key casts what the first shown one would (BuffKey.lua)
@@ -452,6 +454,7 @@ function lib.InstallOverlays(ns)
 			GameTooltip:SetText(self.spell)
 			if self.explain and ns.db.explain then GameTooltip:AddLine(self.explain, 1, 1, 1, true) end
 			GameTooltip:AddLine("Click to cast (out of combat)", 0.6, 0.9, 1)
+			if owner.Dismiss then GameTooltip:AddLine(lib.DISMISS_HINT, 0.6, 0.9, 1) end
 			GameTooltip:Show()
 		end)
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)

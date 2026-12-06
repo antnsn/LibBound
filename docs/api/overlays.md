@@ -59,7 +59,7 @@ What it does:
 - Hides the overlay when `spell` is `nil`, the frames are unlocked, the owner is not visible or has no position yet.
 - Else places it exactly over the owner (same strata, 10 levels above, scale taken into account), sets `macrotext` only when it changed, and shows it.
 
-The tooltip shows the spell, the explanation and `Click to cast (out of combat)`.
+The tooltip shows the spell, the explanation, `Click to cast (out of combat)` and (since 62) `Right-click: dismiss until it is fixed`. The right button casts nothing (`macrotext2` is empty): it calls `owner:Dismiss()` (see [Cards](cards.html#dismiss-since-62)), and the overlay sets `owner.overlay`.
 
 ### The macro parameter
 

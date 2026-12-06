@@ -345,6 +345,7 @@ function lib.InstallBuffTimers(ns)
 			if cfg.cast then overlay = ns.CastOverlay(card) end
 			if cfg.art then
 				compact = lib.MakeLookFrame(cfg.frameName .. "Icon", cfg.art, Look)
+				lib.MakeDismissable(ns, compact)
 				ns.MakeMovable(compact, iconPoint)
 				ns.ApplyPoint(compact, iconPoint)
 				if cfg.cast then compactOverlay = ns.CastOverlay(compact) end

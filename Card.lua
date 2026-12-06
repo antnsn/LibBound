@@ -11,14 +11,96 @@
 -- Texture names are files in the addon's Media folder. Quiet on purpose: no flicker, no swelling.
 -- card:SetIcon(tex), SetTitle(text), SetStatus(text, urgent), SetFaded(on), Glow(on), SetExplain(text)
 -- ns.MakeCard(name, { width = 230, clickable = false }): clickable cards take clicks while locked
--- (the addon sets OnMouseUp); other cards only take mouse-over, so the world under them stays clickable
+-- (the addon sets OnMouseUp); other cards only take mouse-over and the right button (left clicks
+-- go through to the world under them)
+-- Dismiss (since 62): a right-click on a card (or its cast overlay) hides it until it would have
+-- hidden by itself: the module's next card:Hide() while not in combat, mounted, dead or quiet
+-- (ns.BuffsAway) ends the dismissal, so the card is back the next time the problem shows up. A hide
+-- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
+-- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
+-- gives any card-like frame the same (the buff timers' icon frame).
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
+
+lib.DISMISS_HINT = "Right-click: dismiss until it is fixed"
 
 local function SetGradient(tex, top, bottom)
 	-- newer clients take colour objects, older ones plain numbers
 	if CreateColor and pcall(tex.SetGradient, tex, "VERTICAL", CreateColor(unpack(bottom)), CreateColor(unpack(top))) then return end
 	pcall(tex.SetGradientAlpha, tex, "VERTICAL", bottom[1], bottom[2], bottom[3], bottom[4], top[1], top[2], top[3], top[4])
+end
+
+-- the frame's mouse while locked: hover for the tooltip, the right button to dismiss, left clicks
+-- through to the world. Without SetPassThroughButtons the card takes no clicks at all, as before.
+function lib.CardMouse(ns, f)
+	if not f.SetMouseClickEnabled then return end
+	if ns.unlocked then
+		pcall(f.SetPassThroughButtons, f)
+		f:EnableMouse(true)
+		return
+	end
+	if f.clickable then f:EnableMouse(true) return end
+	f:SetMouseMotionEnabled(true)
+	local ok = f.SetPassThroughButtons and pcall(f.SetPassThroughButtons, f, "LeftButton", "MiddleButton", "Button4", "Button5")
+	f:SetMouseClickEnabled(ok and true or false)
+end
+
+-- not a resolution when the card hides for one of these: the dismissal stays
+local function Paused(ns)
+	if ns.unlocked or ns.InCombat() then return true end
+	local ok, m = pcall(IsMounted)
+	if ok and not lib.IsSecret(m) and m then return true end
+	local ok2, d = pcall(UnitIsDeadOrGhost, "player")
+	if ok2 and not lib.IsSecret(d) and d then return true end
+	return ns.BuffsAway ~= nil and ns.BuffsAway()
+end
+
+function lib.MakeDismissable(ns, c)
+	local rawShow, rawHide = c.Show, c.Hide
+	-- while dismissed the module still calls Show() as long as the problem lasts; a Hide() from it
+	-- then means the problem went away, unless it hides for a passing reason (Paused)
+	-- A Hide() during a pause may also hide a fix (a buff renewed in combat), and a module that
+	-- remembers its state won't hide again: so after the pause, no Show() for 3 s ends it too.
+	local watch
+	local function Watch()
+		if watch then return end
+		local calm = 0
+		watch = C_Timer.NewTicker(1, function()
+			if not c.pending or not c.dismissed then calm = 3
+			elseif Paused(ns) then calm = 0
+			else calm = calm + 1 end
+			if calm >= 3 then
+				if c.pending and c.dismissed then c.dismissed = nil end
+				c.pending = nil
+				watch:Cancel(); watch = nil
+			end
+		end)
+	end
+	function c:Show()
+		if self.dismissed and not ns.unlocked then
+			self.pending = nil -- still wanted: the problem is still there
+			rawHide(self)
+			return
+		end
+		rawShow(self)
+	end
+	function c:Hide()
+		if self.dismissed then
+			if Paused(ns) then self.pending = true; Watch() else self.dismissed, self.pending = nil, nil end
+		end
+		rawHide(self)
+	end
+	function c:Dismiss()
+		if ns.unlocked or not self:IsShown() then return end
+		self.dismissed = true
+		rawHide(self)
+		if GameTooltip:GetOwner() == self or (self.overlay and GameTooltip:GetOwner() == self.overlay) then GameTooltip:Hide() end
+		if self.overlay and not InCombatLockdown() then self.overlay.spell = nil; self.overlay:Hide() end
+	end
+	c:HookScript("OnMouseUp", function(self, button)
+		if button == "RightButton" and not ns.unlocked then self:Dismiss() end
+	end)
+	lib.CardMouse(ns, c)
 end
 
 function lib.InstallCards(ns)
@@ -202,22 +284,21 @@ function lib.InstallCards(ns)
 		-- cards then take mouse-over but not clicks, so the world under them stays clickable
 		function c:SetExplain(text)
 			c.explain = text
-			if c.SetMouseClickEnabled then
-				c:SetMouseMotionEnabled(text ~= nil)
-				if not ns.unlocked and not c.clickable then c:SetMouseClickEnabled(false) end
-			end
+			lib.CardMouse(ns, c)
 		end
 		c:SetScript("OnEnter", function(self)
 			if not self.explain or not ns.db.explain or ns.unlocked then return end
 			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 			GameTooltip:SetText(title:GetText() or "")
 			GameTooltip:AddLine(self.explain, 1, 1, 1, true)
+			GameTooltip:AddLine(lib.DISMISS_HINT, 0.6, 0.9, 1)
 			GameTooltip:Show()
 		end)
 		c:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		c.icon, c.titleText, c.statusText = icon, title, status
 		c.IsGlowing = function() return glowing end
 		c.IsFaded = function() return faded end
+		lib.MakeDismissable(ns, c)
 		return c
 	end
 end

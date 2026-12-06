@@ -29,7 +29,14 @@ The header comment:
 -- Texture names are files in the addon's Media folder. Quiet on purpose: no flicker, no swelling.
 -- card:SetIcon(tex), SetTitle(text), SetStatus(text, urgent), SetFaded(on), Glow(on), SetExplain(text)
 -- ns.MakeCard(name, { width = 230, clickable = false }): clickable cards take clicks while locked
--- (the addon sets OnMouseUp); other cards only take mouse-over, so the world under them stays clickable
+-- (the addon sets OnMouseUp); other cards only take mouse-over and the right button (left clicks
+-- go through to the world under them)
+-- Dismiss (since 62): a right-click on a card (or its cast overlay) hides it until it would have
+-- hidden by itself: the module's next card:Hide() while not in combat, mounted, dead or quiet
+-- (ns.BuffsAway) ends the dismissal, so the card is back the next time the problem shows up. A hide
+-- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
+-- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
+-- gives any card-like frame the same (the buff timers' icon frame).
 ```
 
 ## ns.MakeCard
@@ -96,7 +103,19 @@ Turns the card's "needs you" look on or off. With a `burst` skin the light behin
 card:SetExplain(text)
 ```
 
-A plain-word explanation in the card's tooltip, shown while `ns.db.explain` is on and the frames are locked. The card then takes mouse-over but not clicks (unless it is `clickable`), so the world under it stays clickable. `nil` turns mouse-over off again. The tooltip shows the title, then the text.
+A plain-word explanation in the card's tooltip, shown while `ns.db.explain` is on and the frames are locked. The tooltip shows the title, the text and "Right-click: dismiss until it is fixed".
+
+### Dismiss() (since 62)
+
+```lua
+card:Dismiss()
+```
+
+What a right-click on the card or its [cast overlay](overlays.html) does: the card and its overlay hide, and `card:Show()` keeps it hidden. The dismissal ends at the module's next `card:Hide()` made while the player is not in combat, mounted, dead or quiet (`ns.BuffsAway()`): that hide means the problem went away, so the card shows again the next time the module asks. A hide for one of those passing reasons keeps it for now; if the module doesn't ask for the card again within 3 seconds after the pause, the problem was fixed meanwhile and the dismissal ends. Moving the frames (`/<addon> unlock`) shows dismissed cards so they can be placed. A hidden overlay drops out of the buff key too.
+
+Mouse while locked (since 62): every card takes mouse-over and the right button; left, middle and side clicks go through to the world under it (`SetPassThroughButtons`). Where the client lacks that, a card takes no clicks, as before 62, and only its overlay dismisses. `clickable` cards take every click.
+
+`lib.MakeDismissable(ns, frame)` gives another card-like frame the same (the buff timers' icon frame uses it).
 
 ## Fields
 
@@ -105,6 +124,8 @@ A plain-word explanation in the card's tooltip, shown while `ns.db.explain` is o
 | `card.icon`, `card.titleText`, `card.statusText` | The icon texture and the two font strings. |
 | `card.clickable` | From `opts.clickable`. |
 | `card.explain` | The text from `SetExplain`. |
+| `card.dismissed` | `true` while dismissed (since 62). |
+| `card.overlay` | Its cast overlay, set by `ns.CastOverlay(card)` (since 62). |
 | `card.IsGlowing()`, `card.IsFaded()` | The current state. Plain functions: call with `.`, not `:`. |
 
 ## The skin's card section
