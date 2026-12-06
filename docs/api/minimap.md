@@ -25,8 +25,10 @@ The header comment:
 -- Libs/), so minimap addons (EllesmereUI, SexyMap, ElvUI, MinimapButtonBag, broker bars...)
 -- collect it like any other. Without those libraries it falls back to a button of its own.
 -- Position: ns.db.minimapIcon (LibDBIcon's table: minimapPos in degrees, hide), started from the
--- older ns.db.minimapAngle; ns.db.minimap shows or hides it.
+-- older ns.db.minimapAngle; ns.db.minimap shows or hides it. Made at PLAYER_LOGIN (since 65).
 ```
+
+Since 65 the button is made at `PLAYER_LOGIN` instead of when the addon loads. Minimap collectors scan around login, and EllesmereUI hides its collector button when its first scan finds a single button: made at load, the Bound button was often that one and took the collector's place.
 
 ## Bound.InstallMinimap
 

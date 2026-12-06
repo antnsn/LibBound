@@ -7,7 +7,7 @@
 -- Libs/), so minimap addons (EllesmereUI, SexyMap, ElvUI, MinimapButtonBag, broker bars...)
 -- collect it like any other. Without those libraries it falls back to a button of its own.
 -- Position: ns.db.minimapIcon (LibDBIcon's table: minimapPos in degrees, hide), started from the
--- older ns.db.minimapAngle; ns.db.minimap shows or hides it.
+-- older ns.db.minimapAngle; ns.db.minimap shows or hides it. Made at PLAYER_LOGIN (since 65).
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
@@ -130,13 +130,27 @@ function lib.InstallMinimap(ns, cfg)
 		Place()
 	end
 
-	function M:Init()
+	-- The button is made at PLAYER_LOGIN, not when the addon loads (since 65): minimap collectors
+	-- scan the buttons around login, and EllesmereUI hides its collector button when its first
+	-- scan finds a single button. Made at load, ours was often that one and took the collector's
+	-- place; at login it comes with everyone else's.
+	local function MakeButton()
 		local LDB = LibStub("LibDataBroker-1.1", true)
 		local DBI = LibStub("LibDBIcon-1.0", true)
 		local ok, done = false, false
 		if LDB and DBI then ok, done = pcall(InitBroker, LDB, DBI) end
 		if not (ok and done) then dbi = nil; InitButton() end
 		M:Update()
+	end
+
+	function M:Init()
+		if IsLoggedIn() then
+			MakeButton()
+		else
+			local f = CreateFrame("Frame")
+			f:RegisterEvent("PLAYER_LOGIN")
+			f:SetScript("OnEvent", function(self) self:UnregisterAllEvents(); MakeButton() end)
+		end
 		if AddonCompartmentFrame and AddonCompartmentFrame.RegisterAddon then
 			pcall(AddonCompartmentFrame.RegisterAddon, AddonCompartmentFrame, {
 				text = title, icon = ICON, notCheckable = true,
