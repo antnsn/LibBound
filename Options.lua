@@ -277,29 +277,34 @@ function lib.InstallWidgets(ns)
 			for i, v in ipairs(values) do if v == cur then idx = i end end
 			Pick(values[(idx - 1 + d) % #values + 1])
 		end
-		-- segments when every value fits: measure with a throwaway font string
-		local probe = Font(page, 12, C.text)
-		local widths, total = {}, 0
-		for i, v in ipairs(values) do
-			probe:SetText(v)
-			local sw = probe:GetStringWidth()
-			if type(sw) ~= "number" or sw <= 0 then sw = #tostring(v) * 7 end
-			widths[i] = math.ceil(sw) + 22; total = total + widths[i]
-		end
-		probe:Hide()
-		local maxSeg = CONTENT_W - 170
-		local ctl
-		if #values >= 2 and #values <= 4 and total <= maxSeg then
-			ctl = CreateFrame("Frame", nil, page)
+		-- ctl holds the look; the look is (re)built when the values change (a caller may refill
+		-- its values table, e.g. totems learned since): segments when every value fits, else a dropdown
+		local ctl = CreateFrame("Frame", nil, page)
+		ctl:SetSize(190, 26)
+		ctl:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
+		ctl.values, ctl.labelText = values, label -- for tests and callers that look the control up
+		ctl:EnableMouseWheel(true)
+		ctl:SetScript("OnMouseWheel", function(_, d) Step(d > 0 and -1 or 1) end)
+		local probe = Font(page, 12, C.text); probe:Hide()
+		local looks, look, built = {}, nil, nil
+		local function Segments()
+			local widths, total = {}, 0
+			for i, v in ipairs(values) do
+				probe:SetText(v)
+				local sw = probe:GetStringWidth()
+				if type(sw) ~= "number" or sw <= 0 then sw = #tostring(v) * 7 end
+				widths[i] = math.ceil(sw) + 22; total = total + widths[i]
+			end
+			if #values < 2 or #values > 4 or total > CONTENT_W - 170 then return nil end
+			local f = CreateFrame("Frame", nil, ctl)
 			local segW = math.max(190, total)
-			ctl:SetSize(segW, 26)
-			ctl:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
-			Tex(ctl, "BACKGROUND", C.button):SetAllPoints()
-			UI.Border(ctl)
+			f:SetSize(segW, 26); f:SetPoint("TOPRIGHT")
+			Tex(f, "BACKGROUND", C.button):SetAllPoints()
+			UI.Border(f)
 			local extra = math.floor((segW - total) / #values)
 			local x, segs = 0, {}
 			for i, v in ipairs(values) do
-				local sb = CreateFrame("Button", nil, ctl)
+				local sb = CreateFrame("Button", nil, f)
 				sb:SetPoint("TOPLEFT", x, 0); sb:SetSize(widths[i] + extra, 26)
 				x = x + widths[i] + extra
 				sb.bg = Tex(sb, "BACKGROUND", C.selected or C.hover); sb.bg:SetPoint("TOPLEFT", 1, -1); sb.bg:SetPoint("BOTTOMRIGHT", -1, 1)
@@ -314,7 +319,7 @@ function lib.InstallWidgets(ns)
 				sb:SetScript("OnLeave", function(self) if not self.on then self.text:SetTextColor(unpack(C.dim)) end end)
 				segs[i] = sb
 			end
-			ctl.Paint = function()
+			f.Paint = function()
 				local cur = get()
 				for i, sb in ipairs(segs) do
 					sb.on = values[i] == cur
@@ -322,28 +327,41 @@ function lib.InstallWidgets(ns)
 					sb.text:SetTextColor(unpack(sb.on and C.accent or C.dim))
 				end
 			end
-		else
-			ctl = CreateFrame("Button", nil, page)
-			ctl:SetSize(190, 26)
-			ctl:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, y)
-			ctl.bg = Tex(ctl, "BACKGROUND", C.button); ctl.bg:SetAllPoints()
-			UI.Border(ctl)
-			ctl.value = Font(ctl, 13, C.text); ctl.value:SetPoint("LEFT", 10, 0); ctl.value:SetPoint("RIGHT", -24, 0)
-			ctl.value:SetJustifyH("LEFT"); ctl.value:SetWordWrap(false)
-			local arrow = ctl:CreateTexture(nil, "ARTWORK")
+			return f
+		end
+		local function Dropdown()
+			if looks.dropdown then return looks.dropdown end
+			local f = CreateFrame("Button", nil, ctl)
+			f:SetSize(190, 26); f:SetPoint("TOPRIGHT")
+			f.bg = Tex(f, "BACKGROUND", C.button); f.bg:SetAllPoints()
+			UI.Border(f)
+			f.value = Font(f, 13, C.text); f.value:SetPoint("LEFT", 10, 0); f.value:SetPoint("RIGHT", -24, 0)
+			f.value:SetJustifyH("LEFT"); f.value:SetWordWrap(false)
+			local arrow = f:CreateTexture(nil, "ARTWORK")
 			arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
 			arrow:SetSize(22, 22); arrow:SetPoint("RIGHT", -2, 0)
-			ctl:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-			ctl:SetScript("OnClick", function(self, mouse)
+			f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			f:SetScript("OnClick", function(self, mouse)
 				if mouse == "RightButton" then Step(-1) return end
 				DropList().Open(self, values, get(), Pick)
 			end)
-			ctl:SetScript("OnEnter", function(self) self.bg:SetColorTexture(unpack(C.hover)) end)
-			ctl:SetScript("OnLeave", function(self) self.bg:SetColorTexture(unpack(C.button)) end)
-			ctl.Paint = function() ctl.value:SetText(get() or "None") end
+			f:SetScript("OnEnter", function(self) self.bg:SetColorTexture(unpack(C.hover)) end)
+			f:SetScript("OnLeave", function(self) self.bg:SetColorTexture(unpack(C.button)) end)
+			f.Paint = function() f.value:SetText(get() or "None") end
+			looks.dropdown = f
+			return f
 		end
-		ctl:EnableMouseWheel(true)
-		ctl:SetScript("OnMouseWheel", function(_, d) Step(d > 0 and -1 or 1) end)
+		local function Build()
+			local sig = table.concat(values, "\031")
+			if sig == built then return end
+			built = sig
+			if look then look:Hide() end
+			look = looks[sig] or Segments() or Dropdown()
+			if look ~= looks.dropdown then looks[sig] = look end
+			look:Show()
+			ctl:SetWidth(look:GetWidth())
+		end
+		Build()
 		-- the label stops short of the control: a long one is cut, never drawn under it
 		text:SetPoint("RIGHT", ctl, "LEFT", -12, 0)
 		text:SetJustifyH("LEFT"); text:SetWordWrap(false)
@@ -356,9 +374,12 @@ function lib.InstallWidgets(ns)
 			noteText:SetWordWrap(false)
 		end
 		ctl.Sync = function()
-			ctl.Paint()
+			Build()
+			look.Paint()
 			if noteText then noteText:SetText(note() or "") end
 		end
+		-- the shown value as text (the segment that is on, or the dropdown's value)
+		ctl.GetValueText = function() return tostring(get() or "None") end
 		opt.controls[#opt.controls + 1] = ctl
 		return ctl, 34
 	end
