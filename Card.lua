@@ -29,6 +29,9 @@
 -- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
 -- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
 -- gives any card-like frame the same (the buff timers' icon frame).
+-- Dead or a ghost (since 67): every card hides (not while unlocked) and comes back once alive
+-- when the module still wanted it; lib.PlayerDead() says whether that is now. The loader calls
+-- card:SyncLife() on PLAYER_DEAD/ALIVE/UNGHOST, then every module's Update.
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
@@ -55,13 +58,18 @@ function lib.CardMouse(ns, f)
 	f:SetMouseClickEnabled(ok and true or false)
 end
 
+-- dead or a ghost (since 67): every card stays hidden, the loader refreshes the modules when that ends
+function lib.PlayerDead()
+	local ok, d = pcall(UnitIsDeadOrGhost, "player")
+	return ok and not lib.IsSecret(d) and d and true or false
+end
+
 -- not a resolution when the card hides for one of these: the dismissal stays
 local function Paused(ns)
 	if ns.unlocked or ns.InCombat() then return true end
 	local ok, m = pcall(IsMounted)
 	if ok and not lib.IsSecret(m) and m then return true end
-	local ok2, d = pcall(UnitIsDeadOrGhost, "player")
-	if ok2 and not lib.IsSecret(d) and d then return true end
+	if lib.PlayerDead() then return true end
 	return ns.BuffsAway ~= nil and ns.BuffsAway()
 end
 
@@ -87,6 +95,10 @@ function lib.MakeDismissable(ns, c)
 		end)
 	end
 	function c:Show()
+		if not ns.unlocked and lib.PlayerDead() then -- dead or a ghost: nothing to do yet (67)
+			self.deadWanted = true; rawHide(self)
+			return
+		end
 		if self.dismissed and not ns.unlocked then
 			self.pending = nil -- still wanted: the problem is still there
 			rawHide(self)
@@ -95,11 +107,25 @@ function lib.MakeDismissable(ns, c)
 		rawShow(self)
 	end
 	function c:Hide()
+		self.deadWanted = nil
 		if self.dismissed then
 			if Paused(ns) then self.pending = true; Watch() else self.dismissed, self.pending = nil, nil end
 		end
 		rawHide(self)
 	end
+	-- dying and coming back (67): a module that remembers its state won't call Show() or Hide()
+	-- again, so the card itself hides while dead and comes back when it was still wanted
+	function c:SyncLife()
+		if ns.unlocked then return end
+		if lib.PlayerDead() then
+			if self:IsShown() then self.deadWanted = true; rawHide(self) end
+		elseif self.deadWanted then
+			self.deadWanted = nil
+			self:Show()
+		end
+	end
+	ns.lifeCards = ns.lifeCards or {}
+	ns.lifeCards[#ns.lifeCards + 1] = c
 	function c:Dismiss()
 		if ns.unlocked or not self:IsShown() then return end
 		self.dismissed = true

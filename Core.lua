@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 66
+local MAJOR, MINOR = "LibBound-1.0", 67
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -506,6 +506,14 @@ function lib.InstallLoader(ns, addonName, cfg)
 			ns.Guard(m, "Update")
 		end
 	end
+	-- dying, releasing and coming back: cards hide while dead or a ghost (Card.lua), so look again
+	local life = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST" }) do life:RegisterEvent(e) end
+	life:SetScript("OnEvent", function() -- Update only: Layout may touch secure frames, and you can die in a fight
+		if not ns.modulesReady then return end
+		for _, c in ipairs(ns.lifeCards or {}) do c:SyncLife() end
+		for _, m in ipairs(ns.modules) do ns.Guard(m, "Update") end
+	end)
 	local loader = CreateFrame("Frame")
 	loader:RegisterEvent("ADDON_LOADED")
 	loader:SetScript("OnEvent", function(self, _, name)
@@ -525,7 +533,7 @@ function lib.InstallLoader(ns, addonName, cfg)
 			lib.InstallTravel(ns, { rows = function() return {} end, columns = {},
 				hearthHelp = "Your Hearthstone takes you back to the inn you set it to. Talk to an innkeeper to change it." })
 		end
-		local function InitAll() for _, m in ipairs(ns.modules) do ns.Guard(m, "Init") end end
+		local function InitAll() for _, m in ipairs(ns.modules) do ns.Guard(m, "Init") end ns.modulesReady = true end
 		if InCombatLockdown() then
 			self:RegisterEvent("PLAYER_REGEN_ENABLED")
 			self:SetScript("OnEvent", function(f)
