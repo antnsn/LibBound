@@ -129,6 +129,10 @@ Mouse while locked (since 62): every card takes mouse-over and the right button;
 
 `lib.MakeDismissable(ns, frame)` gives another card-like frame the same (the buff timers' icon frame uses it).
 
+### Dead or a ghost (since 67)
+
+While the player is dead or a ghost, every card stays hidden (not while the frames are unlocked), so nothing nags on the run back to the body. `lib.PlayerDead()` says whether that is now. On `PLAYER_DEAD`, `PLAYER_ALIVE` and `PLAYER_UNGHOST` the loader calls `card:SyncLife()` on every card, then every module's `Update` (not `Layout`: you can die in a fight). `SyncLife` hides a shown card at death and shows it again once alive if the module never hid it meanwhile, so modules that only call `Show()` on a change (the buff timers) come back too.
+
 ## Fields
 
 | Field | What it is |
