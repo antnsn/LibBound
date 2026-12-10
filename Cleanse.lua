@@ -709,6 +709,7 @@ function lib.InstallCleanse(ns, cfg)
 		end
 		h:SetAttribute("columnSpacing", CGAP)
 		h:SetAttribute("maxColumns", math.ceil(40 / per))
+		h:SetAttribute("unitsPerColumn", per) -- before the pre-creation below lays the cells out
 		-- Pre-create every child now (out of combat): a negative startingIndex makes the header build
 		-- buttons for the indices below 1 as well, so a member who joins mid-fight gets a cell that
 		-- already has its visuals. Same trick as oUF/ShadowedUF.
@@ -726,6 +727,10 @@ function lib.InstallCleanse(ns, cfg)
 			end
 			if wasHidden then frame:Hide(); frame:SetAlpha(1) end
 		end
+		-- The header adds anchors to its cells but never clears the old ones: a cell that started a
+		-- row in an earlier layout keeps its old anchor beside the cell before it, and the rows came
+		-- out as a staircase (MINOR 73). Clear them, then lay out once more.
+		for _, cell in ipairs({ h:GetChildren() }) do cell:ClearAllPoints() end
 		h:SetAttribute("unitsPerColumn", per)
 	end
 
