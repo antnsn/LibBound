@@ -38,6 +38,8 @@ Bound.InstallCleanse(ns, {
 
 The frame appears once one of the spells is known. `/<slash> ignore <debuff>` (and `/<slash>ignore`) toggles a debuff the frame leaves alone.
 
+**Cells per row** (`clPerRow`) widens in a big group so the grid stays at most five rows high (since 69): past five rows it goes to whole groups of five, at most ten a row, so a 40-player raid is four rows of ten.
+
 `/<slash> cleanse` (since 68) prints what the frame sees: the spells and types, every cell's unit and click attributes, whether its native aura display took, and each group member's debuffs as the client reports them, then saves the lines to `clProbe` for a bug report. It reads only.
 
 ## Per class
