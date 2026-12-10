@@ -133,7 +133,15 @@ function lib.InstallCleanse(ns, cfg)
 	local laidOut -- the mode the frames were last laid out in; Update paints that one until Layout can run again
 	local function Mode() return laidOut or wantMode() end
 	local function Rows() return math.max(1, math.min(MAX_ROWS, ns.db.clRows or 5)) end
-	local function PerRow() return math.max(1, math.min(10, ns.db.clPerRow or 5)) end
+	-- cells per row: the setting, widened in a big group so the grid stays at most 5 rows high
+	-- (MINOR 69): a 40-man raid at 3 per row was 14 rows. Widened to whole groups of 5 (10 per
+	-- row: two raid groups a row), at most 10. Layout reruns on GROUP_ROSTER_UPDATE.
+	local function PerRow()
+		local per = math.max(1, math.min(10, ns.db.clPerRow or 5))
+		local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+		if n > per * 5 then per = math.min(10, math.ceil(math.ceil(n / 5) / 5) * 5) end
+		return per
+	end
 	local function CellSize() return math.max(14, math.min(40, ns.db.clCell or 22)) end
 
 	-- Spell range first, UnitInRange as the fallback; unreadable means in range.
@@ -901,7 +909,7 @@ function lib.InstallCleanse(ns, cfg)
 			if total == 0 then
 				-- a hidden header doesn't lay itself out: when the group or the grid changed, show it
 				-- unseen for a moment so the frame fits it before a fight reveals it
-				local fit = #units .. ":" .. tostring(db.clCell) .. ":" .. tostring(db.clPerRow) .. ":" .. tostring(db.clPets)
+				local fit = #units .. ":" .. tostring(db.clCell) .. ":" .. tostring(PerRow()) .. ":" .. tostring(db.clPets)
 				if grid and fit ~= quietFitted then
 					frame:SetAlpha(0); frame:Show(); FitFrame(); frame:Hide(); frame:SetAlpha(1)
 					quietFitted = fit
