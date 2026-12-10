@@ -16,7 +16,8 @@
 -- Curse, Disease, Poison. Settings: clEnabled, clSolo, clQuiet, clSound, clRows, clPets, clIgnore, clMode,
 -- clPerRow, clCell, clNames, clRange, clPoint, clKey (first button), clKey2, clKey3.
 -- clQuiet (MINOR 44, on by default): the frame only shows in combat or when the scan finds someone
--- with a debuff to remove. Out of combat it is hidden; a secure state driver ([combat] show) brings
+-- with a debuff to remove (or, MINOR 70, while auras are secret, as in a battleground: the grid then
+-- stays up, since only its native cells can see debuffs). Out of combat it is hidden; a secure state driver ([combat] show) brings
 -- it up when a fight starts, since secure frames can't be shown from Lua in combat.
 -- `/<slash> ignore <debuff>` toggles a debuff the frame leaves alone.
 --
@@ -196,9 +197,19 @@ function lib.InstallCleanse(ns, cfg)
 	-- Removable debuffs on unit: { count, icon, type, names = {} } or nil. Secret types are skipped
 	-- (and remembered in hidden[unit], so the tooltip can say why it knows nothing).
 	local LearnIgnored -- below, with the native aura display (Scan feeds it ignored spell IDs)
+	-- Auras the client keeps from addon Lua: in combat, and all the time in a battleground (seen in
+	-- Alterac Valley, MINOR 70). Reading them then only throws ("cannot be accessed when secret"),
+	-- so the scan stops and the native cells (AuraContainer) are what shows the debuffs.
+	local function AurasSecret()
+		if not (C_Secrets and C_Secrets.ShouldAurasBeSecret) then return false end
+		local ok, v = pcall(C_Secrets.ShouldAurasBeSecret)
+		return ok and v == true
+	end
+
 	local function Scan(unit)
 		hidden[unit] = nil
 		if not types or Status(unit) ~= "ok" then return nil end
+		if AurasSecret() then hidden[unit] = true return nil end
 		local ignore = ns.db.clIgnore or {}
 		local found
 		for i = 1, 40 do
@@ -905,8 +916,10 @@ function lib.InstallCleanse(ns, cfg)
 		end
 		afflicted = now
 		if not combat and db.clQuiet then
-			-- hidden until a fight or a debuff; the rows and cells are still kept up to date below
-			if total == 0 then
+			-- hidden until a fight or a debuff; the rows and cells are still kept up to date below.
+			-- With secret auras the scan sees nothing, so nothing tells us it's safe to hide: the
+			-- grid stays up and its native cells show who has a debuff.
+			if total == 0 and not (grid and auraSupport and AurasSecret()) then
 				-- a hidden header doesn't lay itself out: when the group or the grid changed, show it
 				-- unseen for a moment so the frame fits it before a fight reveals it
 				local fit = #units .. ":" .. tostring(db.clCell) .. ":" .. tostring(PerRow()) .. ":" .. tostring(db.clPets)
@@ -1015,6 +1028,7 @@ function lib.InstallCleanse(ns, cfg)
 			L("LibBound %s, %s, combat %s, group %s/%s, quiet %s", tostring(select(2, LibStub:GetLibrary("LibBound-1.0"))), ns.addonName,
 				S(InCombatLockdown()), S(IsInGroup()), S(IsInRaid()), S(quietHidden))
 			L("aurasSecret %s", C_Secrets and C_Secrets.ShouldAurasBeSecret and S(Try(C_Secrets.ShouldAurasBeSecret)) or "n/a")
+			local secret = AurasSecret()
 			for i = 1, #BUTTONS do
 				local sp = spells[i]
 				local t = {}
@@ -1048,7 +1062,7 @@ function lib.InstallCleanse(ns, cfg)
 			for _, u in ipairs(units) do
 				if UnitExists(u) then
 					local parts = {}
-					for i = 1, 40 do
+					for i = 1, secret and 0 or 40 do
 						local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HARMFUL")
 						if not ok then parts[#parts + 1] = "err " .. tostring(a) break end
 						if not a then break end
