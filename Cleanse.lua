@@ -145,6 +145,7 @@ function lib.InstallCleanse(ns, cfg)
 		if n > per * 5 then per = math.min(10, math.ceil(math.ceil(n / 5) / 5) * 5) end
 		return per
 	end
+	local OOR_ALPHA = 0.2 -- out of range: nearly gone (MINOR 74; was 0.4)
 	local function CellSize() return math.max(14, math.min(40, ns.db.clCell or 22)) end
 
 	-- Spell range first, UnitInRange as the fallback; unreadable means in range.
@@ -260,22 +261,63 @@ function lib.InstallCleanse(ns, cfg)
 		return 0.8, 0.8, 0.8
 	end
 
-	-- the spell attributes for each mouse button (type1/spell1 left, 2 right, 3 middle)
-	local function SetSpells(btn)
+	-- The click attributes for each mouse button (1 left, 2 right, 3 middle). A macro with the unit
+	-- written in, as Decursive does on Forever: type "spell" with a unit attribute cast on the player
+	-- instead of the clicked member (MINOR 74). A cell's unit can change in combat, so grid cells
+	-- default to @mouseover and the click guard (GuardClicks) writes the cell's unit in just before
+	-- each click. "lb-spell<n>" keeps the spell name for that snippet. An invalid unit casts nothing.
+	local function Macro(name, unit)
+		return ("/cast [@%s,help,nodead] %s"):format(unit or "mouseover", name)
+	end
+	local function SetSpells(btn, unit)
 		for i = 1, 3 do
 			local s = spells[i]
-			btn:SetAttribute("type" .. i, s and "spell" or nil)
-			btn:SetAttribute("spell" .. i, s and s.name or nil)
+			btn:SetAttribute("spell" .. i, nil)
+			btn:SetAttribute("type" .. i, s and "macro" or nil)
+			btn:SetAttribute("macrotext" .. i, s and Macro(s.name, unit) or nil)
+			btn:SetAttribute("lb-spell" .. i, s and s.name or nil)
 		end
+	end
+
+	-- Out of combat a grid cell whose player is out of range takes no click (MINOR 74). A secure
+	-- wrapper on the cell's OnClick drops the click while the cell carries "lb-oor" and you are not
+	-- in combat; the attribute is set out of combat, only on a change. In combat the wrapper lets
+	-- every click through (attributes are locked there and may be stale), so the cell only dims.
+	local clickGuard -- SecureHandlerBaseTemplate frame that owns the wrappers
+	local GUARD = [[
+		if self:GetAttribute("lb-oor") and SecureCmdOptionParse("[combat] 1; 0") ~= "1" then return false end
+		local u = self:GetAttribute("unit")
+		for i = 1, 3 do
+			local s = self:GetAttribute("lb-spell" .. i)
+			if s then
+				self:SetAttribute("macrotext" .. i, "/cast [@" .. (u or "mouseover") .. ",help,nodead] " .. s)
+			end
+		end
+	]]
+	local function GuardClicks(cell)
+		if cell.guarded or InCombatLockdown() or not SecureHandlerWrapScript then return end
+		if not clickGuard then
+			local ok, g = pcall(CreateFrame, "Frame", nil, frame, "SecureHandlerBaseTemplate")
+			if not ok or not g then return end
+			clickGuard = g
+		end
+		cell.guarded = pcall(SecureHandlerWrapScript, cell, "OnClick", clickGuard, GUARD) or nil
+	end
+	local function ClickOff(cell, off)
+		if InCombatLockdown() or not cell.guarded or (cell.clickOff or false) == off then return end
+		cell.clickOff = off or nil
+		cell:SetAttribute("lb-oor", off or nil)
 	end
 
 	local function Map(btn, unit)
 		if InCombatLockdown() then return end
 		if unit and spell then
-			SetSpells(btn)
+			SetSpells(btn, unit)
 			btn:SetAttribute("unit", unit)
 		else
-			for i = 1, 3 do btn:SetAttribute("type" .. i, nil); btn:SetAttribute("spell" .. i, nil) end
+			for i = 1, 3 do
+				btn:SetAttribute("type" .. i, nil); btn:SetAttribute("spell" .. i, nil); btn:SetAttribute("macrotext" .. i, nil)
+			end
 			btn:SetAttribute("unit", nil)
 		end
 	end
@@ -315,7 +357,7 @@ function lib.InstallCleanse(ns, cfg)
 		local c = TYPE_COLOR[d.type] or { 0.4, 0.4, 0.4 }
 		row.bg:SetColorTexture(c[1], c[2], c[3], 0.45)
 		row.oor = ns.db.clRange and not InRange(unit)
-		row:SetAlpha(row.oor and 0.4 or 1)
+		row:SetAlpha(row.oor and OOR_ALPHA or 1)
 	end
 
 	local function MakeRow(i)
@@ -611,9 +653,10 @@ function lib.InstallCleanse(ns, cfg)
 			cell.bg:SetColorTexture(unpack(ns.UI.C.cell)); cell.icon:Hide(); cell.count:SetText("")
 		end
 		cell:SetBorder(d and best or false)
-		if status ~= "ok" then cell.oor = nil; cell:SetAlpha(0.25); cell:SetBorder(false); return end
+		if status ~= "ok" then cell.oor = nil; cell:SetAlpha(0.25); cell:SetBorder(false); ClickOff(cell, false); return end
 		cell.oor = db.clRange and not InRange(unit)
-		cell:SetAlpha(cell.oor and 0.4 or 1)
+		cell:SetAlpha(cell.oor and OOR_ALPHA or 1)
+		ClickOff(cell, cell.oor)
 	end
 
 	-- Paints every cell the header currently shows, reading the unit the header gave it (it may
@@ -643,7 +686,8 @@ function lib.InstallCleanse(ns, cfg)
 		code = code .. 'self:SetAttribute("checkselfcast", false) self:SetAttribute("checkfocuscast", false)\n'
 		for i = 1, 3 do
 			if spells[i] then
-				code = code .. ('self:SetAttribute("type%d", "spell") self:SetAttribute("spell%d", %q)\n'):format(i, i, spells[i].name)
+				code = code .. ('self:SetAttribute("type%d", "macro") self:SetAttribute("macrotext%d", %q) self:SetAttribute("lb-spell%d", %q)\n')
+					:format(i, i, Macro(spells[i].name), i, spells[i].name)
 			end
 		end
 		return code
@@ -701,6 +745,7 @@ function lib.InstallCleanse(ns, cfg)
 		for _, cell in ipairs({ h:GetChildren() }) do
 			cell:SetSize(size, size)
 			SetSpells(cell)
+			GuardClicks(cell)
 			if cell.bg then
 				SetFonts(cell, size)
 				if cell.aura == nil then AttachAuras(cell) end -- styled in combat earlier
@@ -724,6 +769,7 @@ function lib.InstallCleanse(ns, cfg)
 			h:SetAttribute("startingIndex", 1)
 			for _, cell in ipairs({ h:GetChildren() }) do
 				if not cell.bg then Style(cell, true) end
+				GuardClicks(cell)
 			end
 			if wasHidden then frame:Hide(); frame:SetAlpha(1) end
 		end
@@ -1103,10 +1149,10 @@ function lib.InstallCleanse(ns, cfg)
 					for n, cell in ipairs({ h:GetChildren() }) do
 						if cell:IsShown() then
 							local unit = cell:GetAttribute("unit")
-							L("cell %d unit %s name %s: type1 %s spell1 %s type2 %s spell2 %s, aura %s auraUnit %s count %s, alpha %.2f",
+							L("cell %d unit %s name %s: type1 %s macro1 %s, guarded %s oor %s, aura %s auraUnit %s count %s, alpha %.2f",
 								n, tostring(unit), unit and S(Try(UnitName, unit)) or "-",
-								tostring(cell:GetAttribute("type1")), tostring(cell:GetAttribute("spell1")),
-								tostring(cell:GetAttribute("type2")), tostring(cell:GetAttribute("spell2")),
+								tostring(cell:GetAttribute("type1")), tostring(cell:GetAttribute("macrotext1")),
+								tostring(cell.guarded), tostring(cell:GetAttribute("lb-oor")),
 								cell.aura == nil and "nil" or tostring(cell.aura and true), tostring(cell.auraUnit),
 								tostring(cell.auraCount ~= nil), cell:GetAlpha())
 						end
