@@ -83,6 +83,7 @@ function lib.InstallCleanse(ns, cfg)
 	local SLOT = ns.addonName:upper() .. "_CLEANSE"
 
 	local frame, title, rows = nil, nil, {}
+	local box                            -- the grid's box: follows the headers (AnchorBox)
 	local header, petHeader              -- SecureGroupHeader (players) and SecureGroupPetHeader (pets)
 	local placeholders = {}              -- plain cells drawn while the frames are unlocked
 	local keyBtns, keyOwner, keyPending = {}, nil, nil
@@ -722,9 +723,38 @@ function lib.InstallCleanse(ns, cfg)
 		if text ~= TITLE and title:GetStringWidth() > frame:GetWidth() - INSET * 2 then title:SetText(TITLE) end
 	end
 
+	-- Grid: the box is drawn by `box`, anchored to the headers' bottom right, so it grows with the
+	-- cells when the group grows in combat, where the frame itself can't be resized (MINOR 71: in
+	-- Alterac Valley rows hung outside the box). List: the frame draws its own box.
+	local boxMode
+	local function AnchorBox()
+		if InCombatLockdown() or not box then return end
+		local grid = Mode() == "Grid" and header ~= nil and not ns.unlocked -- unlocked: placeholders, the frame's box
+		local last = (grid and petHeader and petHeader:IsShown() and petHeader:GetHeight() > 1) and petHeader or header
+		local key = grid and (last == petHeader and "pet" or "grid") or "list"
+		if key == boxMode then return end
+		boxMode = key
+		if grid then
+			frame:SetBackdrop(nil)
+			ns.UI.Box(box, 0.85)
+			box:ClearAllPoints()
+			box:SetPoint("TOPLEFT", frame, "TOPLEFT")
+			box:SetPoint("RIGHT", frame, "RIGHT") -- at least the frame's width (the title)
+			box:SetPoint("BOTTOM", last, "BOTTOM", 0, -INSET)
+			box:Show()
+		else
+			box:Hide()
+			ns.UI.Box(frame, 0.85)
+		end
+	end
+
 	local function FitFrame()
 		if InCombatLockdown() or not header then return end
-		local w, h = header:GetWidth(), math.max(header:GetHeight(), CellSize())
+		AnchorBox()
+		-- as wide as a full row, so members joining in combat fill the row inside the box (the
+		-- height follows by itself: AnchorBox)
+		local per = PerRow()
+		local w, h = math.max(header:GetWidth(), per * CellSize() + (per - 1) * GAP), math.max(header:GetHeight(), CellSize())
 		if petHeader and petHeader:IsShown() and petHeader:GetHeight() > 1 then
 			w = math.max(w, petHeader:GetWidth())
 			h = h + GAP + petHeader:GetHeight()
@@ -805,6 +835,7 @@ function lib.InstallCleanse(ns, cfg)
 		end
 		layoutNotified = false
 		laidOut = wantMode()
+		AnchorBox() -- grid and list draw their box differently
 		local grid = laidOut == "Grid"
 		local placeholder = ns.unlocked
 		-- list rows
@@ -878,6 +909,7 @@ function lib.InstallCleanse(ns, cfg)
 		local combat = InCombatLockdown()
 		local grid = Mode() == "Grid"
 		if ns.unlocked and not combat then
+			AnchorBox()
 			Quiet(false)
 			frame:Show(); frame:SetAlpha(1)
 			title:SetText(TITLE)
@@ -1094,6 +1126,11 @@ function lib.InstallCleanse(ns, cfg)
 		frame:SetFrameStrata("LOW")
 		frame:Hide()
 		ns.UI.Box(frame, 0.85)
+		box = CreateFrame("Frame", nil, frame, "BackdropTemplate") -- the grid's box (AnchorBox)
+		frame:SetFrameLevel(math.max(frame:GetFrameLevel(), 2))
+		box:SetFrameLevel(frame:GetFrameLevel() - 1) -- under the frame's title and the headers
+		box:EnableMouse(false)
+		box:Hide()
 		title = ns.UI.FrameTitle(frame, true) -- the shared spot: (8, -6), INSET from the left
 		title:SetPoint("RIGHT", frame, "RIGHT", -INSET, 0) -- a long title is cut at the edge, not drawn past it
 		title:SetJustifyH("LEFT")
