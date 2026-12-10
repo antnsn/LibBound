@@ -996,6 +996,67 @@ function lib.InstallCleanse(ns, cfg)
 		end
 	end
 
+	-- `/<slash> cleanse`: what the frame sees, for finding faults in game (MINOR 68). Prints and
+	-- saves to ns.db.clProbe (written at /reload or logout). Reads only; changes nothing.
+	if ns.commands and not ns.commands.cleanse then
+		ns.commands.cleanse = { fn = function()
+			local out = {}
+			local function L(fmt, ...) out[#out + 1] = string.format(fmt, ...) end
+			local function S(v) if isSecret(v) then return "<secret>" end return tostring(v) end
+			local function Try(fn, ...) local ok, v = pcall(fn, ...) if ok then return v end return "err " .. tostring(v) end
+			L("LibBound %s, %s, combat %s, group %s/%s, quiet %s", tostring(select(2, LibStub:GetLibrary("LibBound-1.0"))), ns.addonName,
+				S(InCombatLockdown()), S(IsInGroup()), S(IsInRaid()), S(quietHidden))
+			L("aurasSecret %s", C_Secrets and C_Secrets.ShouldAurasBeSecret and S(Try(C_Secrets.ShouldAurasBeSecret)) or "n/a")
+			for i = 1, #BUTTONS do
+				local sp = spells[i]
+				local t = {}
+				if sp then for k in pairs(sp.types) do t[#t + 1] = k end end
+				L("button %d: %s [%s] key %s", i, sp and sp.name or "none known", table.concat(t, ","), tostring(ns.db[KEYS[i]]))
+			end
+			local tt = {}
+			for k in pairs(types or {}) do tt[#tt + 1] = k end
+			L("types [%s], enabled %s, mode %s/%s, auraSupport %s, curve %s", table.concat(tt, ","), tostring(ns.db.clEnabled),
+				tostring(wantMode()), tostring(laidOut), tostring(auraSupport), dispelCurve == nil and "unbuilt" or tostring(dispelCurve and true))
+			L("frame shown %s visible %s, header %s shown %s, applied spells %s", S(frame:IsShown()), S(frame:IsVisible()),
+				tostring(header ~= nil), header and S(header:IsShown()) or "-", tostring(applied.spells))
+			for _, h in ipairs({ header, petHeader }) do
+				if h then
+					for n, cell in ipairs({ h:GetChildren() }) do
+						if cell:IsShown() then
+							local unit = cell:GetAttribute("unit")
+							L("cell %d unit %s name %s: type1 %s spell1 %s type2 %s spell2 %s, aura %s auraUnit %s count %s, alpha %.2f",
+								n, tostring(unit), unit and S(Try(UnitName, unit)) or "-",
+								tostring(cell:GetAttribute("type1")), tostring(cell:GetAttribute("spell1")),
+								tostring(cell:GetAttribute("type2")), tostring(cell:GetAttribute("spell2")),
+								cell.aura == nil and "nil" or tostring(cell.aura and true), tostring(cell.auraUnit),
+								tostring(cell.auraCount ~= nil), cell:GetAlpha())
+						end
+					end
+				end
+			end
+			local units = { "player" }
+			if IsInRaid() then for i = 1, 40 do units[#units + 1] = "raid" .. i end
+			else for i = 1, 4 do units[#units + 1] = "party" .. i end end
+			for _, u in ipairs(units) do
+				if UnitExists(u) then
+					local parts = {}
+					for i = 1, 40 do
+						local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, u, i, "HARMFUL")
+						if not ok then parts[#parts + 1] = "err " .. tostring(a) break end
+						if not a then break end
+						parts[#parts + 1] = string.format("%s(%s,id %s)", S(a.name), S(a.dispelName), S(a.spellId))
+					end
+					local d = Scan(u)
+					L("%s %s status %s: %d debuffs %s -> scan %s%s", u, S(Try(UnitName, u)), tostring(Status(u)), #parts,
+						table.concat(parts, " "), d and (d.type .. " x" .. d.count) or "nothing", hidden[u] and " (secret)" or "")
+				end
+			end
+			for _, l in ipairs(out) do ns.Print(l) end
+			ns.db.clProbe = { time = date and date("%Y-%m-%d %H:%M:%S") or "?", lines = out }
+			ns.Print("saved: /reload, then tell Claude")
+		end, help = "cleanse: what the " .. TITLE .. " frame sees (for bug reports)" }
+	end
+
 	-- Init ----------------------------------------------------------------------------------
 	-- The frame is anchored by its top-left corner so it grows down/right without moving.
 	local function SaveTopLeft(self)
