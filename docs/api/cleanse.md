@@ -40,6 +40,8 @@ The frame appears once one of the spells is known. `/<slash> ignore <debuff>` (a
 
 **Secret auras** (since 70): while `C_Secrets.ShouldAurasBeSecret()` is true (in combat, and all the time in a battleground) the Lua scan reads nothing (reading would only throw), and the quiet grid stays up out of combat too: only its native cells can show who has a debuff then. The list, the tooltips and the sound know nothing in that state.
 
+**Order** (since 72): in a raid your own group comes first, then the groups after it, wrapping round (as Decursive does); cells are 3 px apart.
+
 **Cells per row** (`clPerRow`) widens in a big group so the grid stays at most five rows high (since 69): past five rows it goes to whole groups of five, at most ten a row, so a 40-player raid is four rows of ten.
 
 `/<slash> cleanse` (since 68) prints what the frame sees: the spells and types, every cell's unit and click attributes, whether its native aura display took, and each group member's debuffs as the client reports them, then saves the lines to `clProbe` for a bug report. It reads only.

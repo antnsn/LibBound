@@ -48,6 +48,7 @@ local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
 local ROW_W, ROW_H, TITLE_H, MAX_ROWS, GAP = 198, 22, 24, 10, 2
+local CGAP = 3 -- between grid cells (Decursive's spacing; the list keeps GAP)
 local INSET = 8 -- room between the frame edge and the cells/rows (and the bottom)
 local MAX_CELLS = 40 -- players or pets one header can hold (pre-created out of combat)
 local CLICK = { "Click", "Right-click", "Middle-click" }
@@ -661,10 +662,10 @@ function lib.InstallCleanse(ns, cfg)
 		h:SetAttribute("showRaid", true)
 		h:SetAttribute("showPlayer", true)
 		h:SetAttribute("groupBy", "GROUP")
-		h:SetAttribute("groupingOrder", "1,2,3,4,5,6,7,8")
+		h:SetAttribute("groupingOrder", "1,2,3,4,5,6,7,8") -- ConfigureHeader puts your own group first
 		h:SetAttribute("sortMethod", "INDEX")
 		h:SetAttribute("point", "LEFT")
-		h:SetAttribute("xOffset", GAP)
+		h:SetAttribute("xOffset", CGAP)
 		h:SetAttribute("yOffset", 0)
 		h:SetAttribute("columnAnchorPoint", "TOP")
 		h:SetAttribute("template", "SecureActionButtonTemplate")
@@ -674,8 +675,27 @@ function lib.InstallCleanse(ns, cfg)
 	-- Cell size, spells and row length. Out of combat only. Existing cells are updated directly;
 	-- the snippet covers cells the header creates later. unitsPerColumn goes last: every attribute
 	-- change makes a visible header lay itself out again.
+	-- Raid groups in the grid: your own group first, then the ones after it, wrapping round (as
+	-- Decursive orders them; MINOR 72). Party: 1..8, which is just the party.
+	local function GroupOrder()
+		local mine = 1
+		if IsInRaid() and GetRaidRosterInfo then
+			for i = 1, 40 do
+				local ok, name, _, sub = pcall(GetRaidRosterInfo, i)
+				if ok and name and not isSecret(sub) and type(sub) == "number" and UnitIsUnit("raid" .. i, "player") then
+					mine = sub
+					break
+				end
+			end
+		end
+		local t = {}
+		for k = 0, 7 do t[#t + 1] = (mine - 1 + k) % 8 + 1 end
+		return table.concat(t, ",")
+	end
+
 	local function ConfigureHeader(h)
 		local size, per = CellSize(), PerRow()
+		if h == header then h:SetAttribute("groupingOrder", GroupOrder()) end
 		h:SetAttribute("initialConfigFunction", InitSnippet())
 		h:SetAttribute("showSolo", ns.db.clSolo and true or false)
 		for _, cell in ipairs({ h:GetChildren() }) do
@@ -687,7 +707,7 @@ function lib.InstallCleanse(ns, cfg)
 				UpdateAuraFilters(cell)
 			end
 		end
-		h:SetAttribute("columnSpacing", GAP)
+		h:SetAttribute("columnSpacing", CGAP)
 		h:SetAttribute("maxColumns", math.ceil(40 / per))
 		-- Pre-create every child now (out of combat): a negative startingIndex makes the header build
 		-- buttons for the indices below 1 as well, so a member who joins mid-fight gets a cell that
@@ -712,7 +732,7 @@ function lib.InstallCleanse(ns, cfg)
 	local function Applied()
 		return applied.mode == wantMode() and applied.size == CellSize() and applied.per == PerRow()
 			and applied.spells == SpellsKey() and applied.pets == (ns.db.clPets and true or false)
-			and applied.solo == (ns.db.clSolo and true or false)
+			and applied.solo == (ns.db.clSolo and true or false) and applied.order == GroupOrder()
 	end
 
 	-- The headers size themselves when they lay out; the frame wraps them. Out of combat only.
@@ -754,10 +774,10 @@ function lib.InstallCleanse(ns, cfg)
 		-- as wide as a full row, so members joining in combat fill the row inside the box (the
 		-- height follows by itself: AnchorBox)
 		local per = PerRow()
-		local w, h = math.max(header:GetWidth(), per * CellSize() + (per - 1) * GAP), math.max(header:GetHeight(), CellSize())
+		local w, h = math.max(header:GetWidth(), per * CellSize() + (per - 1) * CGAP), math.max(header:GetHeight(), CellSize())
 		if petHeader and petHeader:IsShown() and petHeader:GetHeight() > 1 then
 			w = math.max(w, petHeader:GetWidth())
-			h = h + GAP + petHeader:GetHeight()
+			h = h + CGAP + petHeader:GetHeight()
 		end
 		frame:SetSize(math.max(72, INSET * 2 + w), TITLE_H + h + INSET)
 	end
@@ -868,7 +888,7 @@ function lib.InstallCleanse(ns, cfg)
 				petHeader:Hide()
 			end
 		end
-		applied = { mode = laidOut, size = CellSize(), per = PerRow(), spells = SpellsKey(), pets = ns.db.clPets and true or false,
+		applied = { mode = laidOut, size = CellSize(), per = PerRow(), spells = SpellsKey(), pets = ns.db.clPets and true or false, order = GroupOrder(),
 			solo = ns.db.clSolo and true or false }
 		local size, per = CellSize(), PerRow()
 		for i = 1, #PLACEHOLDER do
@@ -882,7 +902,7 @@ function lib.InstallCleanse(ns, cfg)
 				end
 				local col, row = (i - 1) % per, math.floor((i - 1) / per)
 				cell:ClearAllPoints()
-				cell:SetPoint("TOPLEFT", INSET + col * (size + GAP), -TITLE_H - row * (size + GAP))
+				cell:SetPoint("TOPLEFT", INSET + col * (size + CGAP), -TITLE_H - row * (size + CGAP))
 				cell:SetSize(size, size)
 				SetFonts(cell, size)
 				cell:Show()
@@ -896,7 +916,7 @@ function lib.InstallCleanse(ns, cfg)
 		elseif placeholder then
 			local count = #PLACEHOLDER
 			local cols, rws = math.min(count, per), math.ceil(count / per)
-			frame:SetSize(math.max(72, INSET * 2 + cols * (size + GAP) - GAP), TITLE_H + rws * (size + GAP) - GAP + INSET)
+			frame:SetSize(math.max(72, INSET * 2 + cols * (size + CGAP) - CGAP), TITLE_H + rws * (size + CGAP) - CGAP + INSET)
 		else
 			FitFrame()
 		end
@@ -1146,7 +1166,7 @@ function lib.InstallCleanse(ns, cfg)
 		if header then
 			header:SetPoint("TOPLEFT", INSET, -TITLE_H)
 			petHeader = MakeHeader(ns.addonName .. "CleansePetHeader", "SecureGroupPetHeaderTemplate")
-			if petHeader then petHeader:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -GAP) end
+			if petHeader then petHeader:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -CGAP) end
 		end
 
 		keyOwner = CreateFrame("Frame")
