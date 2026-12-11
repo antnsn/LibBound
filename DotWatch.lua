@@ -1,0 +1,690 @@
+-- LibBound DotWatch (since 81): your own debuffs on your current hostile target, with the time left
+-- drawn by the game. Forever hides the target's auras from addons in instance combat ("Auras cannot be
+-- accessed when secret while tainted"), so Lua never reads them: each debuff (or one-at-a-time group)
+-- gets a native AuraContainer slot on unit "target", filter "HARMFUL|PLAYER" (fallback "HARMFUL"), and
+-- the game hands us its aura button, onto which our StatusBar is bound with SetDurationBar: the game
+-- drains it. Lua must never compare, test or do arithmetic on a hidden value here.
+--   Bound.InstallDotWatch(ns, {
+--     { key = "corruption",        -- settings dot_<key> (on unless default = false)
+--       name = "Corruption", icon = 136118,
+--       ids = { 172, 6222, ... },  -- every rank's spell ID (the aura's ID); known ranks are also found
+--                                  -- by name in the spellbook
+--       duration = 18,             -- seconds, or { [id] = seconds } per rank (timelines, the pulse)
+--       castIDs = { ... },         -- optional: casts that put it on (default: ids)
+--       talent = 18265,            -- optional: shown only when this spell is known
+--       default = false,           -- optional: its switch starts off
+--       group = "curse", groupName = "Curses", -- optional: one at a time; entries sharing a group share
+--                                  -- one slot (settings dot_<group>), named by the last one you cast
+--     }, ... }, { default = false }) -- opts.default = false: the whole feature starts off (Lightbound)
+-- Settings: dots (on), dotLook ("bars" | "timelineH" | "timelineV"), dotPulse (3 s, 0 = off), dotPoint.
+-- One movable frame <Addon>Dots, shown in combat with a hostile living target (a hidden answer counts
+-- as yes), and while frames are unlocked. In combat it shows and hides by alpha: the game's
+-- containers inside it may hold hidden values. A debuff you haven't put on shows as a dim slot.
+-- Built out of combat only (a /reload in combat waits). No AuraContainer: ns.dotWatchNative == false.
+local lib = LibStub("LibBound-1.0")
+if not lib or not lib.installing then return end
+
+local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2
+local STRIP, SCALE, STAGGER = 200, 30, 4 -- timeline: length in px for SCALE seconds; icons at one spot shift 4 px
+local BAR_TEX = "Interface\\TargetingFrame\\UI-StatusBar"
+
+local function Safe(fn, ...)
+	local ok, v = pcall(fn, ...)
+	if not ok then return nil, true end
+	return v, false
+end
+
+function lib.InstallDotWatch(ns, list, opts)
+	opts = opts or {}
+	local M = {}
+	ns.modules[#ns.modules + 1] = M
+	local slots, byKey = {}, {}
+	for _, e in ipairs(list or {}) do
+		local k = e.group or e.key
+		local slot = byKey[k]
+		if not slot then
+			slot = { key = k, name = e.name, icon = e.icon, label = e.groupName or e.name, duration = e.duration,
+				members = {}, idSet = {}, default = e.default }
+			byKey[k] = slot
+			slots[#slots + 1] = slot
+		end
+		slot.members[#slot.members + 1] = e
+		for _, id in ipairs(e.ids or {}) do slot.idSet[id] = e end
+	end
+	-- casts that put a debuff on: spell ID -> { slot, entry }
+	local castMap = {}
+	for _, slot in ipairs(slots) do
+		for _, e in ipairs(slot.members) do
+			for _, id in ipairs(e.castIDs or e.ids or {}) do castMap[id] = castMap[id] or { slot = slot, entry = e } end
+		end
+	end
+	local W = { slots = slots, entries = list }
+	ns.dotWatch = W
+
+	ns.defaults.dots = opts.default ~= false
+	ns.defaults.dotLook = "bars"
+	ns.defaults.dotPulse = 3
+	ns.defaults.dotPoint = { "CENTER", "UIParent", "CENTER", 0, -180 }
+	for _, slot in ipairs(slots) do ns.defaults["dot_" .. slot.key] = slot.default ~= false end
+
+	local frame
+
+	local function KnownMember(slot, e)
+		if e.talent then
+			local k = Safe(IsPlayerSpell, e.talent)
+			if not (ns.IsSecret(k) or k) then return false end
+		end
+		for id, owner in pairs(slot.idSet) do
+			if owner == e then
+				local k = Safe(IsPlayerSpell, id)
+				if ns.IsSecret(k) or k then return true end
+			end
+		end
+		-- the aura's ID may not be a spell you learn: the cast's is
+		for _, id in ipairs(e.castIDs or {}) do
+			local k = Safe(IsPlayerSpell, id)
+			if ns.IsSecret(k) or k then return true end
+		end
+		return false
+	end
+
+	-- seconds the shown member lasts: per rank, the highest known rank's value
+	local function Duration(e)
+		local d = e.duration
+		if type(d) ~= "table" then return d or SCALE end
+		local best, bestID
+		for id, sec in pairs(d) do
+			local k = Safe(IsPlayerSpell, id)
+			if (ns.IsSecret(k) or k) and (not bestID or id > bestID) then best, bestID = sec, id end
+		end
+		if best then return best end
+		for _, sec in pairs(d) do best = math.max(best or 0, sec) end
+		return best or SCALE
+	end
+
+	-- known: some member is; the slot shows the member you cast last, else the first one you know
+	local function Known(slot)
+		local first
+		for _, e in ipairs(slot.members) do
+			e.known = KnownMember(slot, e)
+			if e.known and not first then first = e end
+		end
+		local cur = (slot.cast and slot.cast.known) and slot.cast or first or slot.members[1]
+		slot.cur = cur
+		slot.name, slot.icon, slot.duration = cur.name, cur.icon, Duration(cur)
+		if slot.text then slot.text:SetText(slot.name) end
+		if slot.iconTex then slot.iconTex:SetTexture(slot.icon or 134400) end
+		if slot.mover then slot.mover:SetTexture(slot.icon or 134400) end
+		return first ~= nil
+	end
+
+
+	-- the slots shown: switched on and known (known is worked out out of combat)
+	function ns.DotSlots()
+		local out = {}
+		for _, slot in ipairs(slots) do
+			if ns.db and ns.db["dot_" .. slot.key] ~= false and slot.known ~= false then out[#out + 1] = slot end
+		end
+		return out
+	end
+
+	local function HostileTarget()
+		local exists = Safe(UnitExists, "target")
+		if not ns.IsSecret(exists) and not exists then return false end
+		local attack = Safe(UnitCanAttack, "player", "target")
+		if not ns.IsSecret(attack) and not attack then return false end
+		local dead = Safe(UnitIsDead, "target")
+		if not ns.IsSecret(dead) and dead then return false end
+		return true
+	end
+
+	local SetUp, PlaceBar, CastOnTarget
+
+	-- the game shows or hides the aura's button: our bar and marker follow (alpha: no Show in combat)
+	function SetUp(slot, up)
+		slot.up = up
+		local a = up and 1 or 0
+		if slot.bar then slot.bar:SetAlpha(a) end
+		if slot.marker then slot.marker:SetAlpha(a) end
+		if slot.parked then slot.parked:SetAlpha(up and 0 or 1) end
+	end
+
+	-- where the bar goes for the look: the bars' lane, or the timeline strip from "now" outwards.
+	-- Its length is duration / SCALE of the strip, so the end of the fill the game drains sits at the
+	-- time left; the icon rides that end. Longer than the strip: true length, clipped, and a static
+	-- marker past the far end while the game shows the debuff.
+	function PlaceBar(slot, i)
+		local sb, look = slot.bar, ns.db and ns.db.dotLook or "bars"
+		if not sb then return end
+		local tex = sb:GetStatusBarTexture()
+		sb:ClearAllPoints()
+		if look == "bars" then
+			sb:SetParent(slot.barArea)
+			sb:SetOrientation("HORIZONTAL")
+			sb:SetAllPoints(slot.barArea)
+			if tex then tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9) end
+			slot.mover:Hide()
+			if slot.marker then slot.marker:Hide() end
+			slot.flash:ClearAllPoints(); slot.flash:SetAllPoints(slot.row)
+			return
+		end
+		local strip, vertical = W.strip, look == "timelineV"
+		local len = STRIP * slot.duration / SCALE
+		local off = (i - 1) * STAGGER
+		sb:SetParent(strip)
+		if tex then tex:SetVertexColor(1, 1, 1, 0) end -- the fill is only the icon's rail
+		slot.mover:ClearAllPoints()
+		if vertical then
+			sb:SetOrientation("VERTICAL")
+			sb:SetPoint("BOTTOM", strip, "BOTTOM", off - (#ns.DotSlots() - 1) * STAGGER / 2, ICON / 2)
+			sb:SetSize(ICON, len)
+			slot.mover:SetPoint("CENTER", tex, "TOP")
+		else
+			sb:SetOrientation("HORIZONTAL")
+			sb:SetPoint("LEFT", strip, "LEFT", ICON / 2, off - (#ns.DotSlots() - 1) * STAGGER / 2)
+			sb:SetSize(len, ICON)
+			slot.mover:SetPoint("CENTER", tex, "RIGHT")
+		end
+		slot.mover:Show()
+		slot.flash:ClearAllPoints()
+		slot.flash:SetPoint("CENTER", slot.mover, "CENTER"); slot.flash:SetSize(ICON + 4, ICON + 4)
+		if slot.duration > SCALE then
+			if not slot.marker then
+				slot.marker = frame:CreateTexture(nil, "OVERLAY")
+				slot.marker:SetSize(ICON - 4, ICON - 4); slot.marker:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+				slot.marker:SetAlpha(slot.up and 1 or 0)
+			end
+			slot.marker:SetTexture(slot.icon or 134400)
+			slot.marker:ClearAllPoints()
+			if vertical then slot.marker:SetPoint("BOTTOM", strip, "TOP", 0, 3)
+			else slot.marker:SetPoint("LEFT", strip, "RIGHT", 3, 0) end
+			slot.marker:Show()
+		elseif slot.marker then
+			slot.marker:Hide()
+		end
+	end
+
+	-- timelines: a debuff missing on the target is a dim icon parked just before "now", outside the
+	-- strip. It needs no button from the game, which may come only when the debuff first does.
+	local function PlaceParked(slot, i)
+		local look = ns.db.dotLook or "bars"
+		if look == "bars" or not i then
+			if slot.parked then slot.parked:Hide() end
+			return
+		end
+		if not slot.parked then
+			slot.parked = frame:CreateTexture(nil, "ARTWORK")
+			slot.parked:SetSize(ICON - 4, ICON - 4); slot.parked:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+			slot.parked:SetDesaturated(true); slot.parked:SetVertexColor(0.6, 0.6, 0.6)
+		end
+		local strip = W.strip
+		slot.parked:SetTexture(slot.icon or 134400)
+		slot.parked:ClearAllPoints()
+		if look == "timelineV" then slot.parked:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", (i - 1) * (ICON - 3), -3)
+		else slot.parked:SetPoint("TOPRIGHT", strip, "TOPLEFT", -3, -(i - 1) * (ICON - 3)) end
+		slot.parked:SetAlpha(slot.up and 0 or 1)
+		slot.parked:Show()
+	end
+
+	-- the game hands over the aura button (now or when the debuff first comes): our bar onto it
+	local function Init(slot, ab)
+		ab:ClearAllPoints()
+		if ab.SetMouseClickEnabled then ab:SetMouseClickEnabled(false) end
+		if ab.SetMouseMotionEnabled then ab:SetMouseMotionEnabled(false) end
+		ab:SetAllPoints(slot.iconTex)
+		ab:SetFrameLevel(slot.row:GetFrameLevel() + 2)
+		-- our bar lives in our frames (the bars' lane or the timeline strip); the game drains it
+		local sb = CreateFrame("StatusBar", nil, frame)
+		sb:SetStatusBarTexture(BAR_TEX)
+		local mover = sb:CreateTexture(nil, "OVERLAY")
+		mover:SetSize(ICON, ICON); mover:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		mover:SetTexture(slot.icon or 134400)
+		slot.bar, slot.button, slot.mover = sb, ab, mover
+		ab:SetDurationBar(sb, { direction = Enum.StatusBarTimerDirection.RemainingTime })
+		slot.bound = true
+		-- the game's buttons take no script hooks: a frame of our own inside says when it shows
+		local watch = CreateFrame("Frame", nil, ab)
+		watch:SetSize(1, 1); watch:SetPoint("CENTER")
+		watch:SetScript("OnShow", function() SetUp(slot, true) end)
+		watch:SetScript("OnHide", function() SetUp(slot, false) end)
+		slot.watch = watch
+		PlaceBar(slot, slot.index or 1)
+		local vis = Safe(ab.IsVisible, ab)
+		SetUp(slot, not ns.IsSecret(vis) and vis and true or false)
+	end
+
+	local function Container(slot)
+		local c = CreateFrame("AuraContainer", nil, slot.row, "CustomAuraContainerTemplate")
+		c:SetAllPoints(slot.row)
+		c:EnableMouse(false)
+		local map = {}
+		for id in pairs(slot.idSet) do map[id] = true end
+		local function Add(filter)
+			return pcall(c.AddAuraSlot, c, "LB_DOT_" .. slot.key, filter, {
+				sortMethod = 0, sortDirection = 0,
+				candidateFilters = { includeSpellIDs = map },
+				-- run through securecall, which swallows errors: keep them for /<slash> dots
+				initializeFrame = function(ab)
+					local ok, err = pcall(Init, slot, ab)
+					if not ok then slot.initErr = tostring(err) end
+				end,
+			})
+		end
+		local ok, err = Add("HARMFUL|PLAYER")
+		if ok then
+			slot.filter = "HARMFUL|PLAYER"
+		else
+			slot.filterErr = tostring(err)
+			ok, err = Add("HARMFUL")
+			if not ok then error(err) end
+			slot.filter = "HARMFUL"
+		end
+		c:SetUnit("target")
+		-- never SetShown on it: refused once the game's buttons hold secrets (ProcWatch.lua)
+		pcall(c.SetEnabled, c, true)
+		slot.container = c
+	end
+
+	local function Row(slot)
+		local row = CreateFrame("Frame", nil, frame)
+		row:SetSize(ICON + GAP + BAR_W, ROW_H)
+		slot.row = row
+		local bg = row:CreateTexture(nil, "BACKGROUND")
+		bg:SetAllPoints(row); bg:SetColorTexture(0, 0, 0, 0.45)
+		local icon = row:CreateTexture(nil, "ARTWORK")
+		icon:SetSize(ICON, ICON); icon:SetPoint("LEFT")
+		icon:SetTexture(slot.icon or 134400); icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		icon:SetDesaturated(true); icon:SetAlpha(0.45)
+		slot.iconTex = icon
+		local area = CreateFrame("Frame", nil, row)
+		area:SetPoint("TOPLEFT", icon, "TOPRIGHT", GAP, 0); area:SetPoint("BOTTOMRIGHT")
+		slot.barArea = area
+		local sample = area:CreateTexture(nil, "ARTWORK")
+		sample:SetAllPoints(area); sample:SetTexture(BAR_TEX)
+		sample:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.6)
+		sample:Hide()
+		slot.sample = sample
+		-- the name over the bar the game drains
+		local over = CreateFrame("Frame", nil, row)
+		over:SetAllPoints(area); over:SetFrameLevel(row:GetFrameLevel() + 10)
+		local text = over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		text:SetPoint("LEFT", 4, 0); text:SetText(slot.name)
+		slot.text = text
+		-- the pulse near the end: a flash over the row (bars) or around the icon (timelines)
+		local flash = CreateFrame("Frame", nil, frame)
+		flash:SetFrameLevel(row:GetFrameLevel() + 12)
+		local ft = flash:CreateTexture(nil, "OVERLAY")
+		ft:SetAllPoints(flash); ft:SetColorTexture(1, 0.3, 0.2, 0.35)
+		local ag = flash:CreateAnimationGroup()
+		ag:SetLooping("BOUNCE")
+		local fade = ag:CreateAnimation("Alpha")
+		fade:SetFromAlpha(1); fade:SetToAlpha(0.15); fade:SetDuration(0.4)
+		flash:SetAllPoints(row)
+		flash:Hide()
+		slot.flash, slot.pulse = flash, ag
+	end
+
+	local function Build()
+		if W.built or InCombatLockdown() then return end
+		W.built = true
+		-- the template lives in a load-on-demand Blizzard addon (as in ProcWatch.lua)
+		if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.LoadAddOn and not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+			pcall(C_AddOns.LoadAddOn, "Blizzard_AuraContainer")
+		end
+		local _, class = UnitClass("player")
+		local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+		frame = CreateFrame("Frame", ns.addonName .. "Dots", UIParent)
+		frame:SetSize(ICON + GAP + BAR_W, ROW_H)
+		frame:SetFrameStrata("LOW")
+		frame:SetAlpha(0)
+		W.frame = frame
+		local strip = CreateFrame("Frame", nil, frame)
+		strip:SetClipsChildren(true)
+		local sbg = strip:CreateTexture(nil, "BACKGROUND")
+		sbg:SetAllPoints(strip); sbg:SetColorTexture(0, 0, 0, 0.45)
+		W.strip, W.scalePx = strip, STRIP
+		local native = true
+		for _, slot in ipairs(slots) do
+			if cc then slot.r, slot.g, slot.b = cc.r, cc.g, cc.b end
+			Row(slot)
+			-- seconds per rank resolved before the game may hand over a button (PlaceBar needs them)
+			slot.known = Known(slot)
+			local ok, err = pcall(Container, slot)
+			if not ok then native = false; slot.nativeErr = tostring(err) end
+		end
+		W.native = native
+		ns.dotWatchNative = native
+		ns.MakeMovable(frame, "dotPoint")
+		ns.ApplyPoint(frame, "dotPoint")
+	end
+
+	-- out of combat: rows for the bars; for a timeline the rows stay (their containers live in them)
+	-- but turn invisible, and the strip shows
+	local function Layout()
+		local look = ns.db.dotLook or "bars"
+		local bars = look == "bars"
+		local list = ns.DotSlots()
+		local shown = {}
+		for i, slot in ipairs(list) do shown[slot] = i end
+		local y = 0
+		for _, slot in ipairs(slots) do
+			slot.row:SetShown(shown[slot] and true or false)
+			slot.row:SetAlpha(bars and 1 or 0)
+			slot.index = shown[slot]
+			if shown[slot] then
+				slot.row:ClearAllPoints()
+				slot.row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
+				y = y + ROW_H + GAP
+				PlaceBar(slot, shown[slot])
+				PlaceParked(slot, shown[slot])
+			else
+				PlaceParked(slot, nil)
+			end
+			if not shown[slot] and slot.bar then
+				slot.bar:SetAlpha(0)
+				if slot.marker then slot.marker:Hide() end
+			end
+		end
+		-- unlocked: sample icons spread along the strip, so the timeline can be placed
+		for _, slot in ipairs(slots) do
+			local i = shown[slot]
+			if i and not bars then
+				if not slot.sampleIcon then
+					slot.sampleIcon = W.strip:CreateTexture(nil, "ARTWORK")
+					slot.sampleIcon:SetSize(ICON, ICON); slot.sampleIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+				end
+				local at = ICON / 2 + STRIP * i / (#list + 1)
+				slot.sampleIcon:SetTexture(slot.icon or 134400)
+				slot.sampleIcon:ClearAllPoints()
+				if look == "timelineV" then slot.sampleIcon:SetPoint("CENTER", W.strip, "BOTTOM", 0, at)
+				else slot.sampleIcon:SetPoint("CENTER", W.strip, "LEFT", at, 0) end
+			end
+			if slot.sampleIcon then slot.sampleIcon:SetShown((i and not bars and ns.unlocked) and true or false) end
+		end
+		local strip = W.strip
+		strip:SetShown(not bars)
+		strip:ClearAllPoints()
+		if bars then strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT") end
+		local thick = ICON + math.max(0, #list - 1) * STAGGER
+		local parked = math.max(1, #list) * (ICON - 3) -- room for the parked icons before "now"
+		if look == "timelineV" then
+			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, ICON)
+			strip:SetSize(thick, STRIP + ICON)
+			frame:SetSize(math.max(thick, parked), STRIP + ICON * 3)
+		elseif look == "timelineH" then
+			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", ICON, 0)
+			strip:SetSize(STRIP + ICON, thick)
+			frame:SetSize(STRIP + ICON * 3, math.max(thick, parked))
+		else
+			frame:SetSize(ICON + GAP + BAR_W, math.max(ROW_H, y - GAP))
+		end
+	end
+
+	-- shown by alpha; while invisible it lets the mouse through (else a right-click there would
+	-- minimize it), while shown it takes the mouse like every box (Card.lua)
+	local function SetVisible(show)
+		-- minimized into the dock: out of sight (the dock fades it in combat; don't undo that)
+		if show and not ns.unlocked and ns.db.minimized and ns.db.minimized.dotPoint then show = false end
+		frame:SetAlpha(show and 1 or 0)
+		if frame.vis == show then return end
+		frame.vis = show
+		if show then
+			lib.CardMouse(ns, frame)
+		else
+			frame:EnableMouse(false)
+			if frame.SetMouseMotionEnabled then frame:SetMouseMotionEnabled(false) end
+			if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
+		end
+	end
+
+	local function Update()
+		Build()
+		if not frame then return end
+		local calm = not InCombatLockdown()
+		if calm then
+			for _, slot in ipairs(slots) do slot.known = Known(slot) end
+			Layout()
+			frame:Show()
+		end
+		for _, slot in ipairs(slots) do slot.sample:SetShown(ns.unlocked and true or false) end
+		local show
+		if ns.unlocked then show = true
+		elseif not ns.db.dots or not W.native then show = false
+		else show = ns.InCombat() and HostileTarget() end
+		frame.vis = nil -- unlocking changes the mouse rules: apply them again
+		SetVisible(show and true or false)
+	end
+	M.Update = Update
+	ns.DotRefresh = Update
+
+	-- the group slot shows the member you cast last
+	local function Relabel(slot, e)
+		slot.cur, slot.cast = e, e
+		slot.name, slot.icon, slot.duration = e.name, e.icon, Duration(e)
+		slot.text:SetText(slot.name)
+		slot.iconTex:SetTexture(slot.icon or 134400)
+		if slot.mover then slot.mover:SetTexture(slot.icon or 134400) end
+		if slot.marker then slot.marker:SetTexture(slot.icon or 134400) end
+		if slot.parked then slot.parked:SetTexture(slot.icon or 134400) end
+		if slot.bar and slot.index then PlaceBar(slot, slot.index) end
+	end
+
+	-- your casts, per target (its GUID when readable, else one shared key): the pulse counts from them
+	local function TargetKey()
+		local g = Safe(UnitGUID, "target")
+		if ns.IsSecret(g) or g == nil then return "?" end -- secrecy first: comparing a secret errors
+		return g
+	end
+	-- where a cast was sent (UNIT_SPELLCAST_SENT names it): the target then, or another mob by name
+	-- (mouseover, focus). Kept per cast GUID until it lands.
+	local sent = {}
+	local function SentKey(name)
+		if ns.IsSecret(name) or name == nil or name == "" then return TargetKey() end
+		-- the mob it went to, by GUID when readable: the mouseover or focus of that name, unless it
+		-- is the target. Same name as the target but another mob: can't be told apart, so no timer.
+		local cur = Safe(UnitName, "target")
+		local curKnown = not ns.IsSecret(cur)
+		local targetMatch = not curKnown or cur == name
+		for _, u in ipairs({ "mouseover", "focus" }) do
+			local n = Safe(UnitName, u)
+			if not ns.IsSecret(n) and n == name then
+				local same = Safe(UnitIsUnit, u, "target")
+				if ns.IsSecret(same) then return "ambiguous" end
+				if not same then
+					if targetMatch then return "ambiguous" end -- the target has that name too
+					local g = Safe(UnitGUID, u)
+					if not ns.IsSecret(g) and g ~= nil then return g end
+					return "name:" .. name
+				end
+			end
+		end
+		if targetMatch then return TargetKey() end
+		return "name:" .. name
+	end
+	function ns.DotSent(castGUID, name)
+		if ns.IsSecret(castGUID) or castGUID == nil then return end
+		sent[castGUID] = SentKey(name)
+	end
+	function ns.DotCast(id, castGUID)
+		local key
+		if not ns.IsSecret(castGUID) and castGUID ~= nil then key = sent[castGUID]; sent[castGUID] = nil end
+		local hit = castMap[id]
+		if not hit then return end
+		local slot = hit.slot
+		slot.casts = slot.casts or {}
+		local now = GetTime()
+		-- per target: when, and which member (a group's members last differently long)
+		local here = TargetKey()
+		key = key or here
+		slot.casts[key] = { at = now, entry = hit.entry }
+		slot.castAt, slot.castID = now, id
+		-- only a cast on the current target changes what its slot shows (others wait for Retarget)
+		if key == here and slot.cast ~= hit.entry then Relabel(slot, hit.entry) end
+	end
+
+	-- your last cast of this slot on the current target (by GUID, or by name when it was sent at a
+	-- mouseover or focus before that mob became the target)
+	function CastOnTarget(slot)
+		if not slot.casts then return nil end
+		local rec = slot.casts[TargetKey()]
+		if not rec then
+			local n = Safe(UnitName, "target")
+			if not ns.IsSecret(n) and n ~= nil then rec = slot.casts["name:" .. n] end
+		end
+		return rec
+	end
+
+	local function Pulse(slot, now)
+		local want = false
+		local p = ns.db.dotPulse or 0
+		local rec = CastOnTarget(slot)
+		if slot.up and p > 0 and rec then
+			local left = Duration(rec.entry) - (now - rec.at)
+			want = left <= p and left > -1
+		end
+		if want and not slot.pulse:IsPlaying() then
+			slot.flash:Show(); slot.pulse:Play()
+		elseif not want and slot.pulse:IsPlaying() then
+			slot.pulse:Stop(); slot.flash:Hide()
+		end
+	end
+
+	-- every rank you know, found by name in the spellbook (the aura's ID is the cast's): added to the
+	-- slot and to the game's filter, out of combat
+	local function ScanBook()
+		local SB = C_SpellBook
+		if not (SB and SB.GetNumSpellBookSkillLines) then return end
+		if InCombatLockdown() then W.scanLater = true return end -- run when the fight ends
+		W.scanLater = nil
+		local byName = {}
+		for _, slot in ipairs(slots) do
+			for _, e in ipairs(slot.members) do byName[e.name] = { slot = slot, entry = e } end
+		end
+		local n = Safe(SB.GetNumSpellBookSkillLines)
+		if type(n) ~= "number" then return end
+		local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
+		for line = 1, math.min(n, 20) do
+			local info = Safe(SB.GetSpellBookSkillLineInfo, line)
+			local count = type(info) == "table" and ns.Clean(info.numSpellBookItems)
+			if type(count) == "number" then
+				local off = ns.Clean(info.itemIndexOffset) or 0
+				for i = off + 1, off + math.min(count, 200) do
+					local it = Safe(SB.GetSpellBookItemInfo, i, bank)
+					local id = type(it) == "table" and ns.Clean(it.spellID)
+					local name = SB.GetSpellBookItemName and ns.Clean((Safe(SB.GetSpellBookItemName, i, bank)))
+					if not name and type(id) == "number" and C_Spell and C_Spell.GetSpellName then
+						name = ns.Clean((Safe(C_Spell.GetSpellName, id)))
+					end
+					local hit = name and byName[name]
+					if type(id) == "number" and hit and not hit.slot.idSet[id] then
+						hit.slot.idSet[id] = hit.entry
+						castMap[id] = castMap[id] or hit
+						hit.slot.newIDs = true
+					end
+				end
+			end
+		end
+		for _, slot in ipairs(slots) do
+			if slot.newIDs and slot.container then
+				local map = {}
+				for id in pairs(slot.idSet) do map[id] = true end
+				pcall(slot.container.SetAuraSlotCandidateFilters, slot.container, "LB_DOT_" .. slot.key, { includeSpellIDs = map })
+			end
+			slot.newIDs = nil
+		end
+	end
+
+	-- a new target: the containers follow it (disabled while the unit changes)
+	local function Retarget()
+		for _, slot in ipairs(slots) do
+			local c = slot.container
+			if c then
+				pcall(c.SetEnabled, c, false)
+				pcall(c.SetUnit, c, "target")
+				pcall(c.SetEnabled, c, true)
+			end
+			-- a group shows what you cast on this mob (its duration too), if you cast one here
+			local rec = CastOnTarget(slot)
+			if rec and rec.entry ~= slot.cur and slot.text then Relabel(slot, rec.entry) end
+		end
+	end
+
+	-- /<slash> dots: what each slot set up, for a bug report
+	function ns.DotReport()
+		if not W.built then ns.Print("DoT timers: not built yet (they wait for the end of the fight).") return end
+		ns.Print(("DoT timers: native %s, look %s, on %s"):format(tostring(W.native), tostring(ns.db.dotLook), tostring(ns.db.dots)))
+		for _, slot in ipairs(slots) do
+			local n = 0
+			for _ in pairs(slot.idSet) do n = n + 1 end
+			ns.Print(("%s: native %s, filter %s, up %s, known %s, ids %d, button %s, last cast %s"):format(slot.key,
+				tostring(slot.container ~= nil), tostring(slot.filter), tostring(slot.up), tostring(slot.known), n,
+				tostring(slot.button ~= nil), slot.castID and (tostring(slot.castID) .. " (" .. slot.name .. ")") or "none"))
+			for _, k in ipairs({ "nativeErr", "filterErr", "initErr" }) do
+				if slot[k] then ns.Print("  " .. k .. ": " .. slot[k]) end
+			end
+		end
+	end
+
+	local LOOKS = { "Bars", "Timeline across", "Timeline up" }
+	local LOOK_KEY = { Bars = "bars", ["Timeline across"] = "timelineH", ["Timeline up"] = "timelineV" }
+	local LOOK_NAME = { bars = "Bars", timelineH = "Timeline across", timelineV = "Timeline up" }
+	function ns.DotWatchOptions(p, UI)
+		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dots", "Show DoT timers",
+			"Your debuffs on your target with the time left, in combat. The game draws the timers, also in dungeons.",
+			function() Update() end)) + 6)
+		p:Add(select(2, UI.Cycle(p, p.y, "Look", LOOKS,
+			function() return LOOK_NAME[ns.db.dotLook] or "Bars" end,
+			function(v) ns.db.dotLook = LOOK_KEY[v] or "bars"; Update() end,
+			function() return ns.db.dotLook == "bars" and "one bar per debuff"
+				or "one strip from now to 30 s; each icon slides toward now" end)) + 2)
+		p:Add(select(2, UI.Slider(p, p.y, "Pulse in the last", "dotPulse", 0, 10, 1, " s")) + 6)
+		for _, slot in ipairs(slots) do
+			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dot_" .. slot.key, slot.label,
+				#slot.members > 1 and "One at a time: the slot shows the one you cast last." or "",
+				function() Update() end)) + 6)
+		end
+	end
+
+	local ev = CreateFrame("Frame")
+	for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+		"SPELLS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+		pcall(ev.RegisterEvent, ev, e)
+	end
+	for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_SENT" }) do
+		if not pcall(ev.RegisterUnitEvent, ev, e, "player") then pcall(ev.RegisterEvent, ev, e) end
+	end
+	ev:SetScript("OnEvent", function(_, event, unit, a2, a3)
+		if not ns.db then return end
+		if event == "UNIT_SPELLCAST_SENT" then -- unit, target name, cast GUID, spell ID
+			if not ns.IsSecret(unit) and unit == "player" and frame then ns.DotSent(a3, a2) end
+			return
+		end
+		if event == "UNIT_SPELLCAST_SUCCEEDED" then -- unit, cast GUID, spell ID
+			if not ns.IsSecret(unit) and unit == "player" and not ns.IsSecret(a3) and frame then ns.DotCast(a3, a2) end
+			return
+		end
+		if event == "PLAYER_TARGET_CHANGED" then Retarget() end
+		if event == "PLAYER_REGEN_ENABLED" then
+			for _, slot in ipairs(slots) do slot.casts = nil end
+			wipe(sent)
+		end
+		if event == "SPELLS_CHANGED" or event == "PLAYER_ENTERING_WORLD"
+			or (event == "PLAYER_REGEN_ENABLED" and W.scanLater) then ScanBook() end
+		Update()
+	end)
+	-- a target dying or turning friendly sends no target event: look again a few times a second
+	local tick = 0
+	ev:SetScript("OnUpdate", function(_, dt)
+		tick = tick + dt
+		if tick < 0.2 or not frame or not ns.db then return end
+		tick = 0
+		if ns.unlocked or not ns.db.dots or not W.native then return end
+		local show = ns.InCombat() and HostileTarget()
+		SetVisible(show and true or false)
+		local now = GetTime()
+		for _, slot in ipairs(slots) do
+			if show and slot.index then Pulse(slot, now)
+			elseif slot.pulse and slot.pulse:IsPlaying() then slot.pulse:Stop(); slot.flash:Hide() end
+		end
+	end)
+end
