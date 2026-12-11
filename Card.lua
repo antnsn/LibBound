@@ -332,7 +332,8 @@ function lib.MakeMinimizable(ns, c, key)
 	-- the frame out of the way while minimized (faded while it can't hide), back otherwise
 	function Apply()
 		if Minimized() and wanted then
-			if Locked(c) then
+			-- fadeOnly (since 83): a frame holding the game's containers is never hidden in combat
+			if Locked(c) or (c.fadeOnly and InCombatLockdown()) then
 				c.fadeAlpha = c.fadeAlpha or c:GetAlpha(); c:SetAlpha(0.15)
 				Later()
 			else

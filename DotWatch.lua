@@ -138,7 +138,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		return true
 	end
 
-	local SetUp, PlaceBar, CastOnTarget
+	local SetUp, PlaceBar, CastOnTarget, RetryOff
 
 	-- the game shows or hides the aura's button: our bar and marker follow (alpha: no Show in combat)
 	function SetUp(slot, up)
@@ -159,7 +159,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local tex = sb:GetStatusBarTexture()
 		sb:ClearAllPoints()
 		if look == "bars" then
-			sb:SetParent(slot.barArea)
+			if sb:GetParent() ~= slot.barArea then sb:SetParent(slot.barArea) end
 			sb:SetOrientation("HORIZONTAL")
 			sb:SetAllPoints(slot.barArea)
 			if tex then tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9) end
@@ -171,7 +171,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local strip, vertical = W.strip, look == "timelineV"
 		local len = STRIP * slot.duration / SCALE
 		local off = (i - 1) * STAGGER
-		sb:SetParent(strip)
+		if sb:GetParent() ~= strip then sb:SetParent(strip) end
 		if tex then tex:SetVertexColor(1, 1, 1, 0) end -- the fill is only the icon's rail
 		slot.mover:ClearAllPoints()
 		if vertical then
@@ -233,21 +233,35 @@ function lib.InstallDotWatch(ns, list, opts)
 		if ab.SetMouseMotionEnabled then ab:SetMouseMotionEnabled(false) end
 		ab:SetAllPoints(slot.iconTex)
 		ab:SetFrameLevel(slot.row:GetFrameLevel() + 2)
-		-- our bar lives in our frames (the bars' lane or the timeline strip); the game drains it
-		local sb = CreateFrame("StatusBar", nil, frame)
-		sb:SetStatusBarTexture(BAR_TEX)
-		local mover = sb:CreateTexture(nil, "OVERLAY")
-		mover:SetSize(ICON, ICON); mover:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-		mover:SetTexture(slot.icon or 134400)
-		slot.bar, slot.button, slot.mover = sb, ab, mover
-		ab:SetDurationBar(sb, { direction = Enum.StatusBarTimerDirection.RemainingTime })
-		slot.bound = true
-		-- the game's buttons take no script hooks: a frame of our own inside says when it shows
+		-- the game's buttons take no script hooks: a frame of our own inside says when it shows.
+		-- Made first: if the game refuses a child frame, nothing of ours is left behind (since 83)
 		local watch = CreateFrame("Frame", nil, ab)
 		watch:SetSize(1, 1); watch:SetPoint("CENTER")
 		watch:SetScript("OnShow", function() SetUp(slot, true) end)
 		watch:SetScript("OnHide", function() SetUp(slot, false) end)
-		slot.watch = watch
+		-- our bar lives in our frames (the bars' lane or the timeline strip); the game drains it
+		local sb = CreateFrame("StatusBar", nil, frame)
+		sb:SetAlpha(0)
+		sb:SetStatusBarTexture(BAR_TEX)
+		local mover = sb:CreateTexture(nil, "OVERLAY")
+		mover:SetSize(ICON, ICON); mover:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		mover:SetTexture(slot.icon or 134400)
+		ab:SetDurationBar(sb, { direction = Enum.StatusBarTimerDirection.RemainingTime })
+		-- the seconds, written by the game into our text (since 83). On the watch frame, so they go
+		-- with the button; a refused binding leaves the bar without a number.
+		local fs = watch:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		fs:SetPoint("RIGHT", slot.barArea, "RIGHT", -4, 0)
+		local opts = {}
+		if C_StringUtil and C_StringUtil.CreateSecondsFormatter then
+			local okF, f = pcall(C_StringUtil.CreateSecondsFormatter)
+			if okF and f then opts.textFormatter = f end
+		end
+		local okT, errT = pcall(ab.SetDurationText, ab, fs, opts)
+		if not okT and opts.textFormatter then okT, errT = pcall(ab.SetDurationText, ab, fs, {}) end
+		if not okT then fs:Hide(); slot.timeErr = tostring(errT) end
+		slot.timeText, slot.timeBound = fs, okT and true or false
+		slot.bar, slot.button, slot.mover, slot.watch = sb, ab, mover, watch
+		slot.bound = true
 		PlaceBar(slot, slot.index or 1)
 		local vis = Safe(ab.IsVisible, ab)
 		SetUp(slot, not ns.IsSecret(vis) and vis and true or false)
@@ -355,6 +369,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		W.native = native
 		ns.dotWatchNative = native
 		ns.MakeMovable(frame, "dotPoint")
+		frame.fadeOnly = true -- holds the game's containers: minimizing fades it in combat, never Hide (Card.lua)
 		ns.ApplyPoint(frame, "dotPoint")
 	end
 
@@ -427,14 +442,18 @@ function lib.InstallDotWatch(ns, list, opts)
 		if show and not ns.unlocked and ns.db.minimized and ns.db.minimized.dotPoint then show = false end
 		frame:SetAlpha(show and 1 or 0)
 		if frame.vis == show then return end
-		frame.vis = show
-		if show then
-			lib.CardMouse(ns, frame)
-		else
-			frame:EnableMouse(false)
-			if frame.SetMouseMotionEnabled then frame:SetMouseMotionEnabled(false) end
-			if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
-		end
+		-- the mouse calls may be blocked in combat if the containers make the frame protected:
+		-- no error, try again on the next look (since 83)
+		local ok = pcall(function()
+			if show then
+				lib.CardMouse(ns, frame)
+			else
+				frame:EnableMouse(false)
+				if frame.SetMouseMotionEnabled then frame:SetMouseMotionEnabled(false) end
+				if frame.SetMouseClickEnabled then frame:SetMouseClickEnabled(false) end
+			end
+		end)
+		if ok then frame.vis = show end
 	end
 
 	local function Update()
@@ -466,7 +485,8 @@ function lib.InstallDotWatch(ns, list, opts)
 		if slot.mover then slot.mover:SetTexture(slot.icon or 134400) end
 		if slot.marker then slot.marker:SetTexture(slot.icon or 134400) end
 		if slot.parked then slot.parked:SetTexture(slot.icon or 134400) end
-		if slot.bar and slot.index then PlaceBar(slot, slot.index) end
+		-- in combat the client may refuse changes to a bar it drains: keep going (since 83)
+		if slot.bar and slot.index then pcall(PlaceBar, slot, slot.index) end
 	end
 
 	-- your casts, per target (its GUID when readable, else one shared key): the pulse counts from them
@@ -600,14 +620,25 @@ function lib.InstallDotWatch(ns, list, opts)
 	end
 
 	-- a new target: the containers follow it (disabled while the unit changes)
+	-- one container onto the target; the client may refuse a call: the slot is marked off and tried
+	-- again on the next look (since 83)
+	local function Point(slot)
+		local c = slot.container
+		pcall(c.SetEnabled, c, false)
+		local okU, errU = pcall(c.SetUnit, c, "target")
+		local okE, errE = pcall(c.SetEnabled, c, true)
+		slot.off = not (okU and okE) or nil
+		if slot.off then slot.retargetErr = tostring(okU and errE or errU) end
+	end
+	function RetryOff()
+		for _, slot in ipairs(slots) do
+			if slot.off and slot.container then Point(slot) end
+		end
+	end
 	local function Retarget()
 		for _, slot in ipairs(slots) do
 			local c = slot.container
-			if c then
-				pcall(c.SetEnabled, c, false)
-				pcall(c.SetUnit, c, "target")
-				pcall(c.SetEnabled, c, true)
-			end
+			if c then Point(slot) end
 			-- a group shows what you cast on this mob (its duration too), if you cast one here
 			local rec = CastOnTarget(slot)
 			if rec and rec.entry ~= slot.cur and slot.text then Relabel(slot, rec.entry) end
@@ -624,7 +655,9 @@ function lib.InstallDotWatch(ns, list, opts)
 			ns.Print(("%s: native %s, filter %s, up %s, known %s, ids %d, button %s, last cast %s"):format(slot.key,
 				tostring(slot.container ~= nil), tostring(slot.filter), tostring(slot.up), tostring(slot.known), n,
 				tostring(slot.button ~= nil), slot.castID and (tostring(slot.castID) .. " (" .. slot.name .. ")") or "none"))
-			for _, k in ipairs({ "nativeErr", "filterErr", "initErr" }) do
+			if slot.off then ns.Print("  off: the client refused pointing it at the target (tried again)") end
+			ns.Print(("  seconds %s"):format(tostring(slot.timeBound)))
+			for _, k in ipairs({ "nativeErr", "filterErr", "initErr", "timeErr", "retargetErr" }) do
 				if slot[k] then ns.Print("  " .. k .. ": " .. slot[k]) end
 			end
 		end
@@ -670,6 +703,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		end
 		if event == "PLAYER_TARGET_CHANGED" then Retarget() end
 		if event == "PLAYER_REGEN_ENABLED" then
+			RetryOff()
 			for _, slot in ipairs(slots) do slot.casts = nil end
 			wipe(sent)
 		end
@@ -684,6 +718,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		if tick < 0.2 or not frame or not ns.db then return end
 		tick = 0
 		if ns.unlocked or not ns.db.dots or not W.native then return end
+		RetryOff()
 		local show = ns.InCombat() and HostileTarget()
 		SetVisible(show and true or false)
 		local now = GetTime()
