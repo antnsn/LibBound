@@ -233,14 +233,17 @@ local function DockRow(f, i)
 end
 
 function lib.DockRefresh()
-	local list = {}
+	-- unlocked: the dock shows too (closed), so it can be placed with the other frames (78)
+	local list, unlocked = {}, false
 	for _, e in ipairs(dock.entries) do
 		local db = e.ns.db
-		if db and db.minimized and db.minimized[e.key] and not e.ns.unlocked then list[#list + 1] = e end
+		if e.ns.unlocked then unlocked = true end
+		if db and db.minimized and db.minimized[e.key] then list[#list + 1] = e end
 	end
-	if #list == 0 and not dock.frame then return end
+	if #list == 0 and not unlocked and not dock.frame then return end
+	if not dock.entries[1] then return end
 	local f = DockFrame(list[1] and list[1].ns or dock.entries[1].ns)
-	if #list == 0 then f:Hide() return end
+	if #list == 0 and not unlocked then f:Hide() return end
 	if not f.placed then
 		f.placed = true
 		local pt
@@ -248,8 +251,9 @@ function lib.DockRefresh()
 		f:ClearAllPoints()
 		if pt then f:SetPoint(pt[1], UIParent, pt[3], pt[4], pt[5]) else f:SetPoint("TOP", UIParent, "TOP", 0, -140) end
 	end
-	f.text:SetText(("Minimized (%d)  %s"):format(#list, dock.open and "-" or "+"))
-	local shown = dock.open and #list or 0
+	f.text:SetText(unlocked and ("Minimized (%d)  drag to move"):format(#list)
+		or ("Minimized (%d)  %s"):format(#list, dock.open and "-" or "+"))
+	local shown = (dock.open and not unlocked) and #list or 0
 	for i = 1, math.max(shown, #f.rows) do
 		local r = i <= shown and DockRow(f, i) or f.rows[i]
 		if i <= shown then
