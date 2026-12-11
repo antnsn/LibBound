@@ -310,7 +310,7 @@ function lib.InstallMovers(ns)
 		ns.movers[#ns.movers + 1] = { frame = frame, key = key }
 		if not noDismiss and not frame.isDismissable and lib.MakeDismissable then
 			if frame.IsObjectType and frame:IsObjectType("Button") then frame.clickable = true end
-			lib.MakeDismissable(ns, frame, { untilLoad = true })
+			lib.MakeMinimizable(ns, frame, key)
 		end
 	end
 
@@ -412,6 +412,7 @@ function lib.InstallMovers(ns)
 			-- locked again: cards keep hover and the right button (dismiss), left clicks go through (Card.lua)
 			if f.Dismiss then lib.CardMouse(ns, f) end
 		end
+		for _, apply in ipairs(ns.minimizables or {}) do apply() end -- minimized boxes: tab or frame
 		ShowGrid(ns.unlocked)
 		ns.Print(ns.unlocked and ("unlocked: drag the frames, scroll on one to resize it. Lock them again when done."
 			.. (ns.db.snap and " They snap to the grid (hold Shift to place freely)." or "")) or "locked.")

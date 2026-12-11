@@ -29,13 +29,13 @@
 -- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
 -- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
 -- gives any card-like frame the same (the buff timers' icon frame).
--- Every box (since 77): ns.MakeMovable gives each movable frame that isn't dismissable yet the same,
--- with { untilLoad = true }: a box that never hides by itself comes back after a loading screen.
--- LibBound's own frames opt out (MakeMovable's third argument). A protected frame (secure buttons
--- inside) can't hide in combat: a right-click there fades it almost away, and it hides once the
--- fight is over. lib.RightClickDismiss(ns, button, box)
--- makes a secure button inside a box hide the box on a right-click instead of casting (type2 =
--- "none", set out of combat).
+-- Every box (since 77): ns.MakeMovable makes each movable frame that isn't a card minimizable
+-- (lib.MakeMinimizable): a right-click shrinks it to a small tab where it stood, a click on the tab
+-- brings it back; saved per frame (db.minimized[key]), so it stays minimized after a reload.
+-- Unlocked frames always show. LibBound's own frames opt out (MakeMovable's third argument). A
+-- protected frame (secure buttons inside) can't hide in combat: it fades almost away and becomes
+-- the tab once the fight is over. lib.RightClickDismiss(ns, button, box) makes a secure button
+-- inside a box call box:Dismiss() (minimize) on a right-click instead of casting (type2 = "none").
 -- Dead or a ghost (since 67): every card hides (not while unlocked) and comes back once alive
 -- when the module still wanted it; lib.PlayerDead() says whether that is now. The loader calls
 -- card:SyncLife() on PLAYER_DEAD/ALIVE/UNGHOST, then every module's Update.
@@ -98,9 +98,8 @@ function lib.AfterCombat(fn)
 	afterFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 end
 
-function lib.MakeDismissable(ns, c, opts)
+function lib.MakeDismissable(ns, c)
 	c.isDismissable = true -- MakeMovable leaves these alone (77)
-	c.wanted = c:IsShown() or nil -- a frame shown already (new frames are) counts as wanted
 	local rawShow, rawHide = c.Show, c.Hide
 	-- while dismissed the module still calls Show() as long as the problem lasts; a Hide() from it
 	-- then means the problem went away, unless it hides for a passing reason (Paused)
@@ -126,7 +125,6 @@ function lib.MakeDismissable(ns, c, opts)
 			self.deadWanted = true; rawHide(self)
 			return
 		end
-		self.wanted = true
 		if self.dismissed and not ns.unlocked then
 			self.pending = nil -- still wanted: the problem is still there
 			if not Locked(self) then rawHide(self) end
@@ -135,8 +133,7 @@ function lib.MakeDismissable(ns, c, opts)
 		rawShow(self)
 	end
 	function c:Hide()
-		self.deadWanted, self.wanted = nil, nil
-		if self.fadeDismiss then self.fadeDismiss = nil; self:SetAlpha(self.fadeAlpha or 1); self.fadeAlpha = nil end
+		self.deadWanted = nil
 		if self.dismissed then
 			if Paused(ns) then self.pending = true; Watch() else self.dismissed, self.pending = nil, nil end
 		end
@@ -161,30 +158,8 @@ function lib.MakeDismissable(ns, c, opts)
 	ns.lifeCards[#ns.lifeCards + 1] = c
 	-- SetShown goes through Show/Hide, or a module using it would undo a dismissal (77)
 	function c:SetShown(on) if on then self:Show() else self:Hide() end end
-	if opts and opts.untilLoad then -- a box that never hides by itself: back after a loading screen
-		local ev = CreateFrame("Frame")
-		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-		ev:SetScript("OnEvent", function()
-			if not c.dismissed or Locked(c) then return end
-			c.dismissed, c.pending = nil, nil
-			if c.wanted then c:Show() end -- through Show: still hidden while dead
-		end)
-	end
 	function c:Dismiss()
 		if ns.unlocked or not self:IsShown() then return end
-		if Locked(self) then -- can't hide in combat: fade it, hide it when the fight is over
-			if not self.fadeAlpha then self.fadeAlpha = self:GetAlpha() end
-			self:SetAlpha(0.15)
-			self.fadeDismiss = true
-			if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
-			lib.AfterCombat(function()
-				if not self.fadeDismiss then return end
-				self.fadeDismiss = nil
-				self:SetAlpha(self.fadeAlpha or 1); self.fadeAlpha = nil
-				if self:IsShown() then self:Dismiss() end
-			end)
-			return
-		end
 		self.dismissed = true
 		rawHide(self)
 		if GameTooltip:GetOwner() == self or (self.overlay and GameTooltip:GetOwner() == self.overlay) then GameTooltip:Hide() end
@@ -196,7 +171,96 @@ function lib.MakeDismissable(ns, c, opts)
 	if not Locked(c) then lib.CardMouse(ns, c) end
 end
 
--- a secure button inside a box: left-click keeps its action, right-click hides the box (77)
+-- A box a right-click minimizes to a small tab (77). The module keeps calling Show/Hide; while
+-- minimized a Show leaves the frame hidden and shows the tab, a Hide hides both.
+function lib.MakeMinimizable(ns, c, key)
+	c.isDismissable = true
+	local rawShow, rawHide = c.Show, c.Hide
+	local wanted = c:IsShown() -- a frame shown already (new frames are) counts as wanted
+	local function Minimized()
+		return not ns.unlocked and ns.db.minimized ~= nil and ns.db.minimized[key] == true
+	end
+	local label = (c:GetName() or key):gsub("^" .. ns.addonName, ""):gsub("Frame$", "")
+	local tab = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+	tab:SetSize(18, 18)
+	tab:SetFrameStrata(c:GetFrameStrata())
+	tab:SetPoint("TOPLEFT", c, "TOPLEFT")
+	if ns.UI and ns.UI.Box then ns.UI.Box(tab, 0.85) end
+	local plus = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	plus:SetPoint("CENTER", 0, 1); plus:SetText("+")
+	if ns.UI and ns.UI.C and ns.UI.C.accent then plus:SetTextColor(unpack(ns.UI.C.accent)) end
+	tab:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	tab:Hide()
+	c.minimizeTab = tab
+	-- the tab where the frame would be; the frame itself out of the way (faded while it can't hide)
+	local queued -- one AfterCombat at a time: modules call Show on every update
+	local Apply
+	local function Later()
+		if queued then return end
+		queued = true
+		lib.AfterCombat(function() queued = nil; Apply() end)
+	end
+	function Apply()
+		if Minimized() and wanted then
+			if Locked(c) then
+				c.fadeAlpha = c.fadeAlpha or c:GetAlpha(); c:SetAlpha(0.15)
+				Later()
+			else
+				if c.fadeAlpha then c:SetAlpha(c.fadeAlpha); c.fadeAlpha = nil end
+				rawHide(c)
+			end
+			tab:Show()
+		else
+			tab:Hide()
+			if c.fadeAlpha then c:SetAlpha(c.fadeAlpha); c.fadeAlpha = nil end
+			if wanted and not c:IsShown() then
+				if Locked(c) then Later() else rawShow(c) end
+			end
+		end
+	end
+	function c:Show()
+		wanted = true
+		if Minimized() then Apply() return end
+		tab:Hide()
+		rawShow(self)
+	end
+	function c:Hide()
+		wanted = false
+		tab:Hide()
+		if self.fadeAlpha then self:SetAlpha(self.fadeAlpha); self.fadeAlpha = nil end
+		rawHide(self)
+	end
+	function c:SetShown(on) if on then self:Show() else self:Hide() end end
+	function c:Dismiss() -- minimize (the name RightClickDismiss and card code use)
+		if ns.unlocked or not wanted then return end
+		ns.db.minimized = ns.db.minimized or {}
+		ns.db.minimized[key] = true
+		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+		Apply()
+	end
+	function c:Restore()
+		if ns.db.minimized then ns.db.minimized[key] = nil end
+		Apply()
+	end
+	tab:SetScript("OnClick", function() c:Restore() end)
+	tab:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(label)
+		GameTooltip:AddLine("Click: show it again", 0.6, 0.9, 1)
+		GameTooltip:Show()
+	end)
+	tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	c:HookScript("OnMouseUp", function(self, button)
+		if button == "RightButton" and not ns.unlocked then self:Dismiss() end
+	end)
+	-- unlocking shows every frame; locking again puts the minimized ones back
+	ns.minimizables = ns.minimizables or {}
+	ns.minimizables[#ns.minimizables + 1] = Apply
+	if not Locked(c) then lib.CardMouse(ns, c) end
+	Apply()
+end
+
+-- a secure button inside a box: left-click keeps its action, right-click minimizes the box (77)
 function lib.RightClickDismiss(ns, btn, box)
 	if not InCombatLockdown() then btn:SetAttribute("type2", "none") end
 	btn:HookScript("OnMouseUp", function(_, button)
