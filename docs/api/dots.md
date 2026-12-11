@@ -53,7 +53,7 @@ The options get a page **DoTs** (`ns.DotWatchOptions`, called by Options.lua).
 
 ## How it draws
 
-- **Bars:** one row per debuff with a dim icon and background. The game's aura button sits over the icon and our bar fills the row while the debuff is up; a debuff you haven't put on stays a dim slot.
+- **Bars:** one row per debuff with a dim icon and background. The game's aura button sits over the icon and our bar fills the row while the debuff is up; a debuff you haven't put on stays a dim slot. The seconds are written by the game into our text with `SetDurationText` (since 83; a refused binding leaves the bar without a number, `/dots` says `seconds false`).
 - **Timelines:** each bar is `duration / 30 s` of a 200 px strip long, starting at "now", and its fill is invisible. The icon is anchored to the end of the fill (`GetStatusBarTexture()`), so as the game drains the bar the icon slides toward now, with no maths on hidden values. A debuff longer than 30 s keeps its true length (capping would drain it at the wrong speed). It is clipped by the strip (`SetClipsChildren`), and a small static icon past the far end shows while the game shows the debuff.
 - **Showing:** in combat with a hostile living target (a hidden answer counts as yes), and while frames are unlocked. In combat the frame shows and hides by alpha: the game's containers inside it may hold hidden values.
 - **Pulse:** "seconds left < N" is a comparison Lua can't make on a hidden value, so the pulse is timed from your own cast (`UNIT_SPELLCAST_SUCCEEDED`, per target GUID when readable). It only pulses while the game shows that debuff's button on the target (a child frame's OnShow/OnHide inside the button: the game's buttons take no script hooks).
@@ -62,6 +62,7 @@ The options get a page **DoTs** (`ns.DotWatchOptions`, called by Options.lua).
 
 - Lua never compares, tests or does arithmetic on a value that may be secret.
 - Never `SetShown` the containers once their buttons exist; errors inside `initializeFrame` are swallowed by the game (kept in `initErr`).
+- The frame holds the game's containers, so it sets `fadeOnly`: minimizing it in combat fades it, and it hides when the fight ends (Card.lua, since 83). Mouse changes and in-combat re-layouts are wrapped in `pcall`; a container the client refuses to point at a new target is marked `off` and tried again on the next look (since 83).
 - Built out of combat only; a `/reload` in combat waits. No `AuraContainer`: `ns.dotWatchNative == false`, the frame never shows.
 
 ## Probe
