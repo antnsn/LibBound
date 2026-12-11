@@ -6,7 +6,7 @@
 -- drains it. Lua must never compare, test or do arithmetic on a hidden value here.
 --   Bound.InstallDotWatch(ns, {
 --     { key = "corruption",        -- settings dot_<key> (on unless default = false)
---       name = "Corruption", icon = 136118,
+--       name = "Corruption", icon = 136118, -- icon optional: else the spell's, once the spellbook finds it (82)
 --       ids = { 172, 6222, ... },  -- every rank's spell ID (the aura's ID); known ranks are also found
 --                                  -- by name in the spellbook
 --       duration = 18,             -- seconds, or { [id] = seconds } per rank (timelines, the pulse)
@@ -576,6 +576,11 @@ function lib.InstallDotWatch(ns, list, opts)
 						name = ns.Clean((Safe(C_Spell.GetSpellName, id)))
 					end
 					local hit = name and byName[name]
+					-- a spell with no icon in the list (Forever's own): the spell's (since 82)
+					if type(id) == "number" and hit and not hit.entry.icon and C_Spell and C_Spell.GetSpellTexture then
+						local tex = ns.Clean((Safe(C_Spell.GetSpellTexture, id)))
+						if tex then hit.entry.icon = tex end
+					end
 					if type(id) == "number" and hit and not hit.slot.idSet[id] then
 						hit.slot.idSet[id] = hit.entry
 						castMap[id] = castMap[id] or hit
