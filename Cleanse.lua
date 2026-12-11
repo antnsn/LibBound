@@ -14,7 +14,7 @@
 --   })
 -- The best known spell of each list (ns.BestRank) is the one cast, by name. Dispel types: Magic,
 -- Curse, Disease, Poison. Settings: clEnabled, clSolo, clQuiet, clSound, clRows, clPets, clIgnore, clMode,
--- clPerRow, clCell, clNames, clRange, clPoint, clKey (first button), clKey2, clKey3.
+-- clPerRow, clCell, clNames, clRange, clBox (background and border, MINOR 76), clPoint, clKey (first button), clKey2, clKey3.
 -- clQuiet (MINOR 44, on by default): the frame only shows in combat or when the scan finds someone
 -- with a debuff to remove (or, MINOR 70, while auras are secret, as in a battleground: the grid then
 -- stays up, since only its native cells can see debuffs). Out of combat it is hidden; a secure state driver ([combat] show) brings
@@ -48,7 +48,7 @@ local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
 local ROW_W, ROW_H, TITLE_H, MAX_ROWS, GAP = 198, 22, 24, 10, 2
-local CGAP = 3 -- between grid cells (Decursive's spacing; the list keeps GAP)
+local CGAP = 6 -- between grid cells, room for the class outlines (MINOR 76; was 3); the list keeps GAP
 local INSET = 8 -- room between the frame edge and the cells/rows (and the bottom)
 local MAX_CELLS = 40 -- players or pets one header can hold (pre-created out of combat)
 local CLICK = { "Click", "Right-click", "Middle-click" }
@@ -61,7 +61,7 @@ local TYPE_ID = { Magic = 1, Curse = 2, Disease = 3, Poison = 4 }
 
 lib.CLEANSE_DEFAULTS = {
 	clEnabled = true, clSolo = true, clQuiet = true, clSound = true, clRows = 5, clPets = false, clIgnore = {},
-	clMode = "Grid", clPerRow = 5, clCell = 22, clNames = false, clRange = true,
+	clMode = "Grid", clPerRow = 5, clCell = 22, clNames = false, clRange = true, clBox = true,
 	clPoint = { "TOPLEFT", "UIParent", "CENTER", 285, 190 },
 }
 
@@ -644,7 +644,7 @@ function lib.InstallCleanse(ns, cfg)
 		cell.data = d
 		if cell.me then
 			local ok, mine = pcall(UnitIsUnit, unit, "player")
-			local edge = (ok and not isSecret(mine) and mine) and 2 or 1
+			local edge = (ok and not isSecret(mine) and mine) and 3 or 2 -- MINOR 76; was 2 and 1
 			if cell.meEdge ~= edge then
 				cell.meEdge = edge
 				cell.me:SetPoint("TOPLEFT", -edge, edge); cell.me:SetPoint("BOTTOMRIGHT", edge, -edge)
@@ -819,10 +819,13 @@ function lib.InstallCleanse(ns, cfg)
 		if InCombatLockdown() or not box then return end
 		local grid = Mode() == "Grid" and header ~= nil and not ns.unlocked -- unlocked: placeholders, the frame's box
 		local last = (grid and petHeader and petHeader:IsShown() and petHeader:GetHeight() > 1) and petHeader or header
-		local key = grid and (last == petHeader and "pet" or "grid") or "list"
+		local key = (grid and (last == petHeader and "pet" or "grid") or "list") .. (ns.db.clBox == false and "-bare" or "") .. (ns.unlocked and "-unlocked" or "")
 		if key == boxMode then return end
 		boxMode = key
-		if grid then
+		if ns.db.clBox == false and not ns.unlocked then -- no background or border (MINOR 76); unlocked keeps it to place the frame
+			box:Hide()
+			frame:SetBackdrop(nil)
+		elseif grid then
 			frame:SetBackdrop(nil)
 			ns.UI.Box(box, 0.85)
 			box:ClearAllPoints()
@@ -1308,7 +1311,8 @@ function lib.InstallCleanse(ns, cfg)
 		UI.DBToggle(p, 0, p.y, half, "clSolo", "Show when solo")
 		UI.DBToggle(p, half, p.y, half, "clNames", "Names in cells (26 px and up)")
 		p:Add(26)
-		UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "clQuiet", "Only in combat or when someone needs it")
+		UI.DBToggle(p, 0, p.y, half, "clQuiet", "Only in combat or when needed")
+		UI.DBToggle(p, half, p.y, half, "clBox", "Background and border")
 		p:Add(28)
 		p:Add(select(2, UI.Cycle(p, p.y, "Grid or list", { "Grid", "List" },
 			function() return ns.db.clMode == "List" and "List" or "Grid" end,
