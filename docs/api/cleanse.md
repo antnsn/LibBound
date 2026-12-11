@@ -50,6 +50,8 @@ The frame appears once one of the spells is known. `/<slash> ignore <debuff>` (a
 
 **Class outline** (since 75): every grid cell has an outline just outside it in the member's class colour (`cell.me`), as Decursive does; 2 px on your own cell, 1 px on the others. The "best" border stays inside.
 
+**Since 76:** outlines are 3 px on your own cell and 2 px on the others, and cells are 6 px apart (was 3). `clBox = false` (option "Background and border") hides the frame's background and border in both layouts; unlocked frames still show it so they can be placed.
+
 **Cells per row** (`clPerRow`) widens in a big group so the grid stays at most five rows high (since 69): past five rows it goes to whole groups of five, at most ten a row, so a 40-player raid is four rows of ten.
 
 `/<slash> cleanse` (since 68) prints what the frame sees: the spells and types, every cell's unit and click attributes, whether its native aura display took, and each group member's debuffs as the client reports them, then saves the lines to `clProbe` for a bug report. It reads only.

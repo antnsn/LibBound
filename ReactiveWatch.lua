@@ -172,7 +172,7 @@ function lib.InstallReactiveWatch(ns, list)
 				tex:SetTexCoord(0, 1 / loop.cols, 0, 1 / loop.rows)
 			end
 		end
-		ns.MakeMovable(f, w.key .. "ReactPoint")
+		ns.MakeMovable(f, w.key .. "ReactPoint", true)
 		ns.ApplyPoint(f, w.key .. "ReactPoint")
 		f:Hide()
 	end

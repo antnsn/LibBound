@@ -302,7 +302,7 @@ function lib.InstallBuffKey(ns)
 			card = ns.MakeCard(ns.addonName .. "GroupBuffsFrame", { width = 260 })
 			card:SetIcon(ns.groupBuffs[1].icon or 136243)
 			card:SetTitle("Group needs buffs")
-			ns.MakeMovable(card, "gbPoint")
+			ns.MakeMovable(card, "gbPoint", true)
 			ns.ApplyPoint(card, "gbPoint")
 		end
 		local f = CreateFrame("Frame")

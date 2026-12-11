@@ -129,41 +129,10 @@ Mouse while locked (since 62): every card takes mouse-over and the right button;
 
 `lib.MakeDismissable(ns, frame)` gives another card-like frame the same (the buff timers' icon frame uses it).
 
-### Dead or a ghost (since 67)
+### Every box (since 77; the dock since 78)
 
-While the player is dead or a ghost, every card stays hidden (not while the frames are unlocked), so nothing nags on the run back to the body. `lib.PlayerDead()` says whether that is now. On `PLAYER_DEAD`, `PLAYER_ALIVE` and `PLAYER_UNGHOST` the loader calls `card:SyncLife()` on every card, then every module's `Update` (not `Layout`: you can die in a fight). `SyncLife` hides a shown card at death and shows it again once alive if the module never hid it meanwhile, so modules that only call `Show()` on a change (the buff timers) come back too.
+`ns.MakeMovable(frame, key, noDismiss)` makes every movable frame that isn't a card minimizable: `lib.MakeMinimizable(ns, frame, key)`. A right-click puts it in the dock: one small bar shared by every Bound addon, shown while anything is minimized ("Minimized (n)"). A click on the bar opens the list, a click on a name brings that box back, a drag moves the bar (saved as `dockPoint` in every registered addon's db; since 79 it also shows, closed, while the frames are unlocked, so it can be placed with them). Since 80 a right-click on the bar switches which way the list opens (`dockGrow` "Down" or "Up", saved like `dockPoint`); the bar itself stays where it is. Names of boxes that wouldn't show right now are dimmed. The state is saved per frame (`db.minimized[key]`), so it stays minimized after a reload. The module keeps calling `Show`/`Hide`/`SetShown`: while minimized, Show leaves the frame hidden and shows the tab, Hide hides both. Unlocked frames always show. A frame that is a `Button` keeps its own left click (`frame.clickable`). LibBound's own frames pass `noDismiss = true` (Cleanse, combo bar, power bar, watchers, weapon stone, buff key).
 
-## Fields
+A protected box (secure buttons inside) can't hide in combat: it fades to 0.15 and becomes the tab once the fight is over (`lib.AfterCombat(fn)` runs `fn` after combat lockdown ends).
 
-| Field | What it is |
-| --- | --- |
-| `card.icon`, `card.titleText`, `card.statusText` | The icon texture and the two font strings. |
-| `card.clickable` | From `opts.clickable`. |
-| `card.explain` | The text from `SetExplain`. |
-| `card.dismissed` | `true` while dismissed (since 62). |
-| `card.overlay` | Its cast overlay, set by `ns.CastOverlay(card)` (since 62). |
-| `card.IsGlowing()`, `card.IsFaded()` | The current state. Plain functions: call with `.`, not `:`. |
-
-## The skin's card section
-
-Every color and texture comes from the active skin's `card` table. The fields `Card.lua` reads:
-
-| Field | What it does |
-| --- | --- |
-| `panel` | The panel color. |
-| `gilt` | The outer edge color. |
-| `giltFaint` | The inner rule color. |
-| `light` | Light from above (a gradient over the top 60%). |
-| `rays`, `raysFaded` | Color of the burst and the rim, normal and faded. |
-| `title`, `status`, `urgent` | Text colors. |
-| `glowEdge` | The edge color while glowing, for a skin without `burst` or `breathe`. |
-| `iconEdge` | The 1 px frame around a square icon. Default black. |
-| `burst`, `spin` | Texture of the light behind the icon, and its turn time in seconds (default 90). |
-| `ring`, `round` | A ring texture around the icon; `round = true` masks the icon round with `Media/RoundMask`. |
-| `studs` | Corner ornament texture (9 px). |
-| `frost`, `frostTint` | A tiled texture over the panel and its tint. |
-| `shards`, `shardTint` | Corner texture (12 px) pointing into the top-left corner, mirrored for the others. |
-| `crest`, `crestTint` | A large faint motif behind the right side, set with `ns.SetEmblem`. |
-| `breathe`, `rim`, `breatheTime` | A breathing rim while glowing, its texture (else a plain color) and its period (default 2.5 s). |
-
-Set a texture field to `false` to leave the part out. See [Skins](skins.html).
+`lib.RightClickDismiss(ns, button, box)`: a secure button inside a box keeps its left-click action, gets `type2 = "none"` (out of combat) and calls `box:Dismiss()` (minimize, for a box) on a right-click. `frame:Restore()` un-minimizes; `frame.isDismissable` is true once a frame has either behaviour.

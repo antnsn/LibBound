@@ -349,7 +349,7 @@ function lib.InstallProcWatch(ns, list)
 			sample:SetTexture(w.icon or 134400); sample:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 			sample:Hide()
 			w.sample = sample
-			ns.MakeMovable(f, point)
+			ns.MakeMovable(f, point, true)
 			ns.ApplyPoint(f, point)
 			f:Hide()
 		end
