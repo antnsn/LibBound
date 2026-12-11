@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 76
+local MAJOR, MINOR = "LibBound-1.0", 77
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -280,7 +280,9 @@ function lib.InstallMovers(ns)
 		if not InCombatLockdown() then ns.ApplyPoint(frame, key) end
 	end
 
-	function ns.MakeMovable(frame, key)
+	-- noDismiss: LibBound's own frames; every other movable frame becomes a box a right-click hides
+	-- (Card.lua, since 77). A frame that is a button keeps its own left click.
+	function ns.MakeMovable(frame, key, noDismiss)
 		frame:SetMovable(true)
 		frame:SetClampedToScreen(true)
 		frame:RegisterForDrag("LeftButton")
@@ -306,6 +308,10 @@ function lib.InstallMovers(ns)
 			ns.Print(("frame scale %d%%"):format(new * 100 + 0.5))
 		end)
 		ns.movers[#ns.movers + 1] = { frame = frame, key = key }
+		if not noDismiss and not frame.isDismissable and lib.MakeDismissable then
+			if frame.IsObjectType and frame:IsObjectType("Button") then frame.clickable = true end
+			lib.MakeDismissable(ns, frame, { untilLoad = true })
+		end
 	end
 
 	-- the grid itself and the small bar at the top while unlocked

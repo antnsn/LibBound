@@ -29,6 +29,13 @@
 -- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
 -- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
 -- gives any card-like frame the same (the buff timers' icon frame).
+-- Every box (since 77): ns.MakeMovable gives each movable frame that isn't dismissable yet the same,
+-- with { untilLoad = true }: a box that never hides by itself comes back after a loading screen.
+-- LibBound's own frames opt out (MakeMovable's third argument). A protected frame (secure buttons
+-- inside) can't hide in combat: a right-click there fades it almost away, and it hides once the
+-- fight is over. lib.RightClickDismiss(ns, button, box)
+-- makes a secure button inside a box hide the box on a right-click instead of casting (type2 =
+-- "none", set out of combat).
 -- Dead or a ghost (since 67): every card hides (not while unlocked) and comes back once alive
 -- when the module still wanted it; lib.PlayerDead() says whether that is now. The loader calls
 -- card:SyncLife() on PLAYER_DEAD/ALIVE/UNGHOST, then every module's Update.
@@ -73,7 +80,27 @@ local function Paused(ns)
 	return ns.BuffsAway ~= nil and ns.BuffsAway()
 end
 
-function lib.MakeDismissable(ns, c)
+local function Locked(c) return InCombatLockdown() and c:IsProtected() end
+
+-- runs fn once combat lockdown has ended (77)
+local afterCombat, afterFrame = {}, nil
+function lib.AfterCombat(fn)
+	if not InCombatLockdown() then fn() return end
+	afterCombat[#afterCombat + 1] = fn
+	if not afterFrame then
+		afterFrame = CreateFrame("Frame")
+		afterFrame:SetScript("OnEvent", function()
+			local list = afterCombat
+			afterCombat = {}
+			for _, f in ipairs(list) do pcall(f) end
+		end)
+	end
+	afterFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+end
+
+function lib.MakeDismissable(ns, c, opts)
+	c.isDismissable = true -- MakeMovable leaves these alone (77)
+	c.wanted = c:IsShown() or nil -- a frame shown already (new frames are) counts as wanted
 	local rawShow, rawHide = c.Show, c.Hide
 	-- while dismissed the module still calls Show() as long as the problem lasts; a Hide() from it
 	-- then means the problem went away, unless it hides for a passing reason (Paused)
@@ -95,19 +122,21 @@ function lib.MakeDismissable(ns, c)
 		end)
 	end
 	function c:Show()
-		if not ns.unlocked and lib.PlayerDead() then -- dead or a ghost: nothing to do yet (67)
+		if not ns.unlocked and lib.PlayerDead() and not Locked(self) then -- dead or a ghost: nothing to do yet (67)
 			self.deadWanted = true; rawHide(self)
 			return
 		end
+		self.wanted = true
 		if self.dismissed and not ns.unlocked then
 			self.pending = nil -- still wanted: the problem is still there
-			rawHide(self)
+			if not Locked(self) then rawHide(self) end
 			return
 		end
 		rawShow(self)
 	end
 	function c:Hide()
-		self.deadWanted = nil
+		self.deadWanted, self.wanted = nil, nil
+		if self.fadeDismiss then self.fadeDismiss = nil; self:SetAlpha(self.fadeAlpha or 1); self.fadeAlpha = nil end
 		if self.dismissed then
 			if Paused(ns) then self.pending = true; Watch() else self.dismissed, self.pending = nil, nil end
 		end
@@ -117,6 +146,10 @@ function lib.MakeDismissable(ns, c)
 	-- again, so the card itself hides while dead and comes back when it was still wanted
 	function c:SyncLife()
 		if ns.unlocked then return end
+		if Locked(self) then -- a protected box can't hide or show in combat: once it's over (77)
+			lib.AfterCombat(function() self:SyncLife() end)
+			return
+		end
 		if lib.PlayerDead() then
 			if self:IsShown() then self.deadWanted = true; rawHide(self) end
 		elseif self.deadWanted then
@@ -126,8 +159,32 @@ function lib.MakeDismissable(ns, c)
 	end
 	ns.lifeCards = ns.lifeCards or {}
 	ns.lifeCards[#ns.lifeCards + 1] = c
+	-- SetShown goes through Show/Hide, or a module using it would undo a dismissal (77)
+	function c:SetShown(on) if on then self:Show() else self:Hide() end end
+	if opts and opts.untilLoad then -- a box that never hides by itself: back after a loading screen
+		local ev = CreateFrame("Frame")
+		ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+		ev:SetScript("OnEvent", function()
+			if not c.dismissed or Locked(c) then return end
+			c.dismissed, c.pending = nil, nil
+			if c.wanted then c:Show() end -- through Show: still hidden while dead
+		end)
+	end
 	function c:Dismiss()
 		if ns.unlocked or not self:IsShown() then return end
+		if Locked(self) then -- can't hide in combat: fade it, hide it when the fight is over
+			if not self.fadeAlpha then self.fadeAlpha = self:GetAlpha() end
+			self:SetAlpha(0.15)
+			self.fadeDismiss = true
+			if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+			lib.AfterCombat(function()
+				if not self.fadeDismiss then return end
+				self.fadeDismiss = nil
+				self:SetAlpha(self.fadeAlpha or 1); self.fadeAlpha = nil
+				if self:IsShown() then self:Dismiss() end
+			end)
+			return
+		end
 		self.dismissed = true
 		rawHide(self)
 		if GameTooltip:GetOwner() == self or (self.overlay and GameTooltip:GetOwner() == self.overlay) then GameTooltip:Hide() end
@@ -136,7 +193,15 @@ function lib.MakeDismissable(ns, c)
 	c:HookScript("OnMouseUp", function(self, button)
 		if button == "RightButton" and not ns.unlocked then self:Dismiss() end
 	end)
-	lib.CardMouse(ns, c)
+	if not Locked(c) then lib.CardMouse(ns, c) end
+end
+
+-- a secure button inside a box: left-click keeps its action, right-click hides the box (77)
+function lib.RightClickDismiss(ns, btn, box)
+	if not InCombatLockdown() then btn:SetAttribute("type2", "none") end
+	btn:HookScript("OnMouseUp", function(_, button)
+		if button == "RightButton" and not ns.unlocked and box.Dismiss then box:Dismiss() end
+	end)
 end
 
 -- a small label under an icon, one line, no wider than the icon: the full text when it fits, else

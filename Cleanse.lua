@@ -1226,7 +1226,7 @@ function lib.InstallCleanse(ns, cfg)
 		title:SetPoint("RIGHT", frame, "RIGHT", -INSET, 0) -- a long title is cut at the edge, not drawn past it
 		title:SetJustifyH("LEFT")
 		title:SetWordWrap(false)
-		ns.MakeMovable(frame, "clPoint")
+		ns.MakeMovable(frame, "clPoint", true)
 		ns.ApplyPoint(frame, "clPoint")
 		-- drags keep the TOPLEFT anchor (Core.lua), so growth (more members, bigger cells) goes down/right
 		if ns.db.clPoint[1] ~= "TOPLEFT" then SaveTopLeft(frame); ns.ApplyPoint(frame, "clPoint") end

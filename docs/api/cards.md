@@ -129,6 +129,16 @@ Mouse while locked (since 62): every card takes mouse-over and the right button;
 
 `lib.MakeDismissable(ns, frame)` gives another card-like frame the same (the buff timers' icon frame uses it).
 
+### Every box (since 77)
+
+`ns.MakeMovable(frame, key, noDismiss)` makes every movable frame that isn't dismissable yet a box: `lib.MakeDismissable(ns, frame, { untilLoad = true })`. Right-click hides it; a box that hides by itself comes back the next time it is needed, one that never hides comes back after a loading screen (`untilLoad`). Unlocked frames always show. A frame that is a `Button` keeps its own left click (`frame.clickable`). LibBound's own frames pass `noDismiss = true` (Cleanse, combo bar, power bar, watchers, weapon stone, buff key).
+
+A protected box (one with secure buttons inside) can't hide in combat: a right-click there fades it to 0.15 and it hides once the fight is over (`lib.AfterCombat(fn)` runs `fn` after combat lockdown ends). Its death sync waits for the end of combat too.
+
+`lib.RightClickDismiss(ns, button, box)`: a secure button inside a box keeps its left-click action, gets `type2 = "none"` (out of combat) and hides the box on a right-click.
+
+`frame.isDismissable` is true once a frame has this.
+
 ### Dead or a ghost (since 67)
 
 While the player is dead or a ghost, every card stays hidden (not while the frames are unlocked), so nothing nags on the run back to the body. `lib.PlayerDead()` says whether that is now. On `PLAYER_DEAD`, `PLAYER_ALIVE` and `PLAYER_UNGHOST` the loader calls `card:SyncLife()` on every card, then every module's `Update` (not `Layout`: you can die in a fight). `SyncLife` hides a shown card at death and shows it again once alive if the module never hid it meanwhile, so modules that only call `Show()` on a change (the buff timers) come back too.

@@ -221,7 +221,7 @@ function lib.InstallPowerBar(ns, opts)
 		bar.text:SetTextColor(1, 0.93, 0.80)
 		if look == "painted" then BuildPainted() else BuildPlain() end
 		Place(ns.db.powerVertical and true or false)
-		ns.MakeMovable(bar, "pbPoint")
+		ns.MakeMovable(bar, "pbPoint", true)
 		ns.ApplyPoint(bar, "pbPoint")
 		bar:EnableMouse(false)
 		bar:Hide()
