@@ -129,9 +129,9 @@ Mouse while locked (since 62): every card takes mouse-over and the right button;
 
 `lib.MakeDismissable(ns, frame)` gives another card-like frame the same (the buff timers' icon frame uses it).
 
-### Every box (since 77)
+### Every box (since 77; the dock since 78)
 
-`ns.MakeMovable(frame, key, noDismiss)` makes every movable frame that isn't a card minimizable: `lib.MakeMinimizable(ns, frame, key)`. A right-click shrinks it to a small "+" tab where it stood; a click on the tab brings it back. The state is saved per frame (`db.minimized[key]`), so it stays minimized after a reload. The module keeps calling `Show`/`Hide`/`SetShown`: while minimized, Show leaves the frame hidden and shows the tab, Hide hides both. Unlocked frames always show. A frame that is a `Button` keeps its own left click (`frame.clickable`). LibBound's own frames pass `noDismiss = true` (Cleanse, combo bar, power bar, watchers, weapon stone, buff key).
+`ns.MakeMovable(frame, key, noDismiss)` makes every movable frame that isn't a card minimizable: `lib.MakeMinimizable(ns, frame, key)`. A right-click puts it in the dock: one small bar shared by every Bound addon, shown while anything is minimized ("Minimized (n)"). A click on the bar opens the list, a click on a name brings that box back, a drag moves the bar (saved as `dockPoint` in every registered addon's db). Names of boxes that wouldn't show right now are dimmed. The state is saved per frame (`db.minimized[key]`), so it stays minimized after a reload. The module keeps calling `Show`/`Hide`/`SetShown`: while minimized, Show leaves the frame hidden and shows the tab, Hide hides both. Unlocked frames always show. A frame that is a `Button` keeps its own left click (`frame.clickable`). LibBound's own frames pass `noDismiss = true` (Cleanse, combo bar, power bar, watchers, weapon stone, buff key).
 
 A protected box (secure buttons inside) can't hide in combat: it fades to 0.15 and becomes the tab once the fight is over (`lib.AfterCombat(fn)` runs `fn` after combat lockdown ends).
 

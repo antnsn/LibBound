@@ -29,12 +29,13 @@
 -- during such a pause ends it too when no card:Show() follows within 3 s after the pause.
 -- card:Dismiss() does it from code; card.dismissed says whether it is. lib.MakeDismissable(ns, frame)
 -- gives any card-like frame the same (the buff timers' icon frame).
--- Every box (since 77): ns.MakeMovable makes each movable frame that isn't a card minimizable
--- (lib.MakeMinimizable): a right-click shrinks it to a small tab where it stood, a click on the tab
--- brings it back; saved per frame (db.minimized[key]), so it stays minimized after a reload.
--- Unlocked frames always show. LibBound's own frames opt out (MakeMovable's third argument). A
--- protected frame (secure buttons inside) can't hide in combat: it fades almost away and becomes
--- the tab once the fight is over. lib.RightClickDismiss(ns, button, box) makes a secure button
+-- Every box (since 77; the dock since 78): ns.MakeMovable makes each movable frame that isn't a card minimizable
+-- (lib.MakeMinimizable): a right-click puts it in the dock, one small bar shared by every Bound
+-- addon ("Minimized (n)"; a click opens the list, a click on a name brings that box back; drag it to
+-- move it). Saved per frame (db.minimized[key]), so it stays minimized after a reload. Unlocked
+-- frames always show. LibBound's own frames opt out (MakeMovable's third argument). A protected
+-- frame (secure buttons inside) can't hide in combat: it fades almost away and hides once the
+-- fight is over. lib.RightClickDismiss(ns, button, box) makes a secure button
 -- inside a box call box:Dismiss() (minimize) on a right-click instead of casting (type2 = "none").
 -- Dead or a ghost (since 67): every card hides (not while unlocked) and comes back once alive
 -- when the module still wanted it; lib.PlayerDead() says whether that is now. The loader calls
@@ -171,8 +172,103 @@ function lib.MakeDismissable(ns, c)
 	if not Locked(c) then lib.CardMouse(ns, c) end
 end
 
--- A box a right-click minimizes to a small tab (77). The module keeps calling Show/Hide; while
--- minimized a Show leaves the frame hidden and shows the tab, a Hide hides both.
+-- The dock (77): one bar for every Bound addon (the lib table is shared), shown while anything is
+-- minimized. Its position is saved in every registered addon's db (dockPoint) and read from the
+-- first that has one, so it survives any one addon being turned off.
+lib.dock = lib.dock or { entries = {} }
+local dock = lib.dock
+local ROW_H, DOCK_W = 18, 170
+
+local function DockSave()
+	local f = dock.frame
+	local point, _, rel, x, y = f:GetPoint(1)
+	if not point then return end
+	for _, e in ipairs(dock.entries) do
+		if e.ns.db then e.ns.db.dockPoint = { point, "UIParent", rel, x, y } end
+	end
+end
+
+local function DockFrame(ns)
+	if dock.frame then return dock.frame end
+	local f = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
+	f:SetSize(DOCK_W, ROW_H + 4)
+	f:SetFrameStrata("MEDIUM")
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:RegisterForDrag("LeftButton")
+	f:RegisterForClicks("LeftButtonUp")
+	if ns.UI and ns.UI.Box then ns.UI.Box(f, 0.9) end
+	f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	f.text:SetPoint("TOPLEFT", 6, -5); f.text:SetPoint("TOPRIGHT", -6, -5); f.text:SetJustifyH("LEFT")
+	f.rows = {}
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); DockSave() end)
+	f:SetScript("OnClick", function() dock.open = not dock.open; lib.DockRefresh() end)
+	f:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Minimized frames")
+		GameTooltip:AddLine("Click: the list. Click a name: show it again. Drag: move.", 0.6, 0.9, 1)
+		GameTooltip:Show()
+	end)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:Hide()
+	dock.frame = f
+	return f
+end
+
+local function DockRow(f, i)
+	local r = f.rows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, f)
+	r:SetHeight(ROW_H)
+	local y = -(ROW_H + 2) - (i - 1) * ROW_H
+	r:SetPoint("TOPLEFT", 4, y); r:SetPoint("TOPRIGHT", -4, y)
+	r:RegisterForClicks("LeftButtonUp")
+	r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.08)
+	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+	r.text:SetPoint("LEFT", 4, 0); r.text:SetPoint("RIGHT", -4, 0); r.text:SetJustifyH("LEFT")
+	r:SetScript("OnClick", function(self) if self.entry then self.entry.c:Restore() end end)
+	f.rows[i] = r
+	return r
+end
+
+function lib.DockRefresh()
+	local list = {}
+	for _, e in ipairs(dock.entries) do
+		local db = e.ns.db
+		if db and db.minimized and db.minimized[e.key] and not e.ns.unlocked then list[#list + 1] = e end
+	end
+	if #list == 0 and not dock.frame then return end
+	local f = DockFrame(list[1] and list[1].ns or dock.entries[1].ns)
+	if #list == 0 then f:Hide() return end
+	if not f.placed then
+		f.placed = true
+		local pt
+		for _, e in ipairs(dock.entries) do pt = pt or (e.ns.db and e.ns.db.dockPoint) end
+		f:ClearAllPoints()
+		if pt then f:SetPoint(pt[1], UIParent, pt[3], pt[4], pt[5]) else f:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+	end
+	f.text:SetText(("Minimized (%d)  %s"):format(#list, dock.open and "-" or "+"))
+	local shown = dock.open and #list or 0
+	for i = 1, math.max(shown, #f.rows) do
+		local r = i <= shown and DockRow(f, i) or f.rows[i]
+		if i <= shown then
+			local e = list[i]
+			r.entry = e
+			local title = (e.ns.cfg and e.ns.cfg.title) or e.ns.addonName
+			r.text:SetText(e.label .. "  |cff888888" .. title .. "|r")
+			r:SetAlpha(e.wanted() and 1 or 0.5) -- dim: it wouldn't show right now anyway
+			r:Show()
+		elseif r then
+			r:Hide(); r.entry = nil
+		end
+	end
+	f:SetHeight(ROW_H + 4 + shown * ROW_H + (shown > 0 and 4 or 0))
+	f:Show()
+end
+
+-- A box a right-click minimizes into the dock (77). The module keeps calling Show/Hide; while
+-- minimized a Show leaves the frame hidden.
 function lib.MakeMinimizable(ns, c, key)
 	c.isDismissable = true
 	local rawShow, rawHide = c.Show, c.Hide
@@ -181,18 +277,6 @@ function lib.MakeMinimizable(ns, c, key)
 		return not ns.unlocked and ns.db.minimized ~= nil and ns.db.minimized[key] == true
 	end
 	local label = (c:GetName() or key):gsub("^" .. ns.addonName, ""):gsub("Frame$", "")
-	local tab = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
-	tab:SetSize(18, 18)
-	tab:SetFrameStrata(c:GetFrameStrata())
-	tab:SetPoint("TOPLEFT", c, "TOPLEFT")
-	if ns.UI and ns.UI.Box then ns.UI.Box(tab, 0.85) end
-	local plus = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-	plus:SetPoint("CENTER", 0, 1); plus:SetText("+")
-	if ns.UI and ns.UI.C and ns.UI.C.accent then plus:SetTextColor(unpack(ns.UI.C.accent)) end
-	tab:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	tab:Hide()
-	c.minimizeTab = tab
-	-- the tab where the frame would be; the frame itself out of the way (faded while it can't hide)
 	local queued -- one AfterCombat at a time: modules call Show on every update
 	local Apply
 	local function Later()
@@ -200,6 +284,7 @@ function lib.MakeMinimizable(ns, c, key)
 		queued = true
 		lib.AfterCombat(function() queued = nil; Apply() end)
 	end
+	-- the frame out of the way while minimized (faded while it can't hide), back otherwise
 	function Apply()
 		if Minimized() and wanted then
 			if Locked(c) then
@@ -209,9 +294,7 @@ function lib.MakeMinimizable(ns, c, key)
 				if c.fadeAlpha then c:SetAlpha(c.fadeAlpha); c.fadeAlpha = nil end
 				rawHide(c)
 			end
-			tab:Show()
 		else
-			tab:Hide()
 			if c.fadeAlpha then c:SetAlpha(c.fadeAlpha); c.fadeAlpha = nil end
 			if wanted and not c:IsShown() then
 				if Locked(c) then Later() else rawShow(c) end
@@ -219,14 +302,15 @@ function lib.MakeMinimizable(ns, c, key)
 		end
 	end
 	function c:Show()
+		local was = wanted
 		wanted = true
-		if Minimized() then Apply() return end
-		tab:Hide()
+		if Minimized() then Apply(); if not was then lib.DockRefresh() end return end -- dock row brightens
 		rawShow(self)
 	end
 	function c:Hide()
+		local was = wanted
 		wanted = false
-		tab:Hide()
+		if was and Minimized() then lib.DockRefresh() end -- dock row dims
 		if self.fadeAlpha then self:SetAlpha(self.fadeAlpha); self.fadeAlpha = nil end
 		rawHide(self)
 	end
@@ -237,27 +321,23 @@ function lib.MakeMinimizable(ns, c, key)
 		ns.db.minimized[key] = true
 		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
 		Apply()
+		lib.DockRefresh()
 	end
 	function c:Restore()
 		if ns.db.minimized then ns.db.minimized[key] = nil end
 		Apply()
+		lib.DockRefresh()
 	end
-	tab:SetScript("OnClick", function() c:Restore() end)
-	tab:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(label)
-		GameTooltip:AddLine("Click: show it again", 0.6, 0.9, 1)
-		GameTooltip:Show()
-	end)
-	tab:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	c:HookScript("OnMouseUp", function(self, button)
 		if button == "RightButton" and not ns.unlocked then self:Dismiss() end
 	end)
+	dock.entries[#dock.entries + 1] = { ns = ns, c = c, key = key, label = label, wanted = function() return wanted end }
 	-- unlocking shows every frame; locking again puts the minimized ones back
 	ns.minimizables = ns.minimizables or {}
 	ns.minimizables[#ns.minimizables + 1] = Apply
 	if not Locked(c) then lib.CardMouse(ns, c) end
 	Apply()
+	lib.DockRefresh()
 end
 
 -- a secure button inside a box: left-click keeps its action, right-click minimizes the box (77)

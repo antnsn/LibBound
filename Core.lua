@@ -19,7 +19,7 @@
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 77
+local MAJOR, MINOR = "LibBound-1.0", 78
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -412,7 +412,8 @@ function lib.InstallMovers(ns)
 			-- locked again: cards keep hover and the right button (dismiss), left clicks go through (Card.lua)
 			if f.Dismiss then lib.CardMouse(ns, f) end
 		end
-		for _, apply in ipairs(ns.minimizables or {}) do apply() end -- minimized boxes: tab or frame
+		for _, apply in ipairs(ns.minimizables or {}) do apply() end -- minimized boxes: hidden or shown
+		if lib.DockRefresh then lib.DockRefresh() end
 		ShowGrid(ns.unlocked)
 		ns.Print(ns.unlocked and ("unlocked: drag the frames, scroll on one to resize it. Lock them again when done."
 			.. (ns.db.snap and " They snap to the grid (hold Shift to place freely)." or "")) or "locked.")
