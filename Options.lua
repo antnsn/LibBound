@@ -736,6 +736,10 @@ function lib.InstallOptions(ns, cfg)
 			if procs then ns.ProcWatchOptions(p, UI) end
 			if reacts then ns.ReactiveOptions(p, UI) end
 		end
+		-- "DoTs": your debuffs on the target (DotWatch.lua, since 81)
+		if ns.DotWatchOptions and ns.dotWatch and #ns.dotWatch.slots > 0 then
+			ns.DotWatchOptions(UI.NewPage("DoTs", "Your debuffs on your target, with the time left drawn by the game. In combat only; unlock frames to move them."), UI)
+		end
 		if ns.CampOptions and ns.cfg.campPage ~= false then
 			ns.CampOptions(UI.NewPage("Camp", "Camp Benefits from a campfire: a warning before it runs out, and which features it lacks."), UI)
 		end
