@@ -179,12 +179,33 @@ lib.dock = lib.dock or { entries = {} }
 local dock = lib.dock
 local ROW_H, DOCK_W = 18, 170
 
+-- The bar stays put when the list opens: growing down it is anchored by its top, growing up by its
+-- bottom (dockGrow "Down"/"Up", since 80; a right-click on the bar switches). headerY is where the
+-- bar's own row sits, so switching keeps it in place.
+local HEAD_H = ROW_H + 4
+local function DockAnchor(left, headTop)
+	local f = dock.frame
+	f:ClearAllPoints()
+	if dock.grow == "Up" then
+		f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, headTop - HEAD_H)
+	else
+		f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, headTop)
+	end
+end
+-- the bar row's top edge, whichever way the dock grows
+local function HeadTop()
+	local f = dock.frame
+	if dock.grow == "Up" then return (f:GetBottom() or 0) + HEAD_H end
+	return f:GetTop() or 0
+end
 local function DockSave()
 	local f = dock.frame
+	local left = f:GetLeft()
+	if not left then return end
+	DockAnchor(left, HeadTop())
 	local point, _, rel, x, y = f:GetPoint(1)
-	if not point then return end
 	for _, e in ipairs(dock.entries) do
-		if e.ns.db then e.ns.db.dockPoint = { point, "UIParent", rel, x, y } end
+		if e.ns.db then e.ns.db.dockPoint = { point, "UIParent", rel, x, y }; e.ns.db.dockGrow = dock.grow end
 	end
 end
 
@@ -196,18 +217,29 @@ local function DockFrame(ns)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:RegisterForDrag("LeftButton")
-	f:RegisterForClicks("LeftButtonUp")
+	f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	if ns.UI and ns.UI.Box then ns.UI.Box(f, 0.9) end
 	f.text = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-	f.text:SetPoint("TOPLEFT", 6, -5); f.text:SetPoint("TOPRIGHT", -6, -5); f.text:SetJustifyH("LEFT")
+	f.text:SetJustifyH("LEFT")
 	f.rows = {}
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing(); DockSave() end)
-	f:SetScript("OnClick", function() dock.open = not dock.open; lib.DockRefresh() end)
+	f:SetScript("OnClick", function(self, button)
+		if button == "RightButton" then -- grow the other way, the bar stays where it is
+			local left, top = self:GetLeft(), HeadTop()
+			dock.grow = dock.grow == "Up" and "Down" or "Up"
+			if left then DockAnchor(left, top) end
+			DockSave()
+		else
+			dock.open = not dock.open
+		end
+		lib.DockRefresh()
+	end)
 	f:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		GameTooltip:AddLine("Minimized frames")
 		GameTooltip:AddLine("Click: the list. Click a name: show it again. Drag: move.", 0.6, 0.9, 1)
+		GameTooltip:AddLine("Right-click: open " .. (dock.grow == "Up" and "downward" or "upward") .. " instead", 0.6, 0.9, 1)
 		GameTooltip:Show()
 	end)
 	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -221,8 +253,6 @@ local function DockRow(f, i)
 	if r then return r end
 	r = CreateFrame("Button", nil, f)
 	r:SetHeight(ROW_H)
-	local y = -(ROW_H + 2) - (i - 1) * ROW_H
-	r:SetPoint("TOPLEFT", 4, y); r:SetPoint("TOPRIGHT", -4, y)
 	r:RegisterForClicks("LeftButtonUp")
 	r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.08)
 	r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -247,16 +277,27 @@ function lib.DockRefresh()
 	if not f.placed then
 		f.placed = true
 		local pt
-		for _, e in ipairs(dock.entries) do pt = pt or (e.ns.db and e.ns.db.dockPoint) end
+		for _, e in ipairs(dock.entries) do
+			if e.ns.db and e.ns.db.dockPoint and not pt then pt = e.ns.db.dockPoint; dock.grow = e.ns.db.dockGrow end
+		end
 		f:ClearAllPoints()
 		if pt then f:SetPoint(pt[1], UIParent, pt[3], pt[4], pt[5]) else f:SetPoint("TOP", UIParent, "TOP", 0, -140) end
+		if f:GetLeft() then DockAnchor(f:GetLeft(), HeadTop()) end -- an older save may use another point
 	end
+	local up = dock.grow == "Up"
+	f.text:ClearAllPoints()
+	if up then f.text:SetPoint("BOTTOMLEFT", 6, 6); f.text:SetPoint("BOTTOMRIGHT", -6, 6)
+	else f.text:SetPoint("TOPLEFT", 6, -5); f.text:SetPoint("TOPRIGHT", -6, -5) end
 	f.text:SetText(unlocked and ("Minimized (%d)  drag to move"):format(#list)
 		or ("Minimized (%d)  %s"):format(#list, dock.open and "-" or "+"))
 	local shown = (dock.open and not unlocked) and #list or 0
 	for i = 1, math.max(shown, #f.rows) do
 		local r = i <= shown and DockRow(f, i) or f.rows[i]
 		if i <= shown then
+			local y = (ROW_H + 2) + (i - 1) * ROW_H
+			r:ClearAllPoints()
+			if up then r:SetPoint("BOTTOMLEFT", 4, y); r:SetPoint("BOTTOMRIGHT", -4, y)
+			else r:SetPoint("TOPLEFT", 4, -y); r:SetPoint("TOPRIGHT", -4, -y) end
 			local e = list[i]
 			r.entry = e
 			local title = (e.ns.cfg and e.ns.cfg.title) or e.ns.addonName
