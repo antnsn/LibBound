@@ -2,8 +2,9 @@
 -- drawn by the game. Forever hides the target's auras from addons in instance combat ("Auras cannot be
 -- accessed when secret while tainted"), so Lua never reads them: each debuff (or one-at-a-time group)
 -- gets a native AuraContainer slot on unit "target", filter "HARMFUL|PLAYER" (fallback "HARMFUL"), and
--- the game hands us its aura button, onto which our StatusBar is bound with SetDurationBar: the game
--- drains it. Lua must never compare, test or do arithmetic on a hidden value here.
+-- the game hands us its aura button; our StatusBar, icon and seconds are made inside it (the client
+-- binds only what the button owns) and bound with SetDurationBar/SetDurationText: the game drains the
+-- bar, writes the seconds and shows it all with the debuff (since 84). Lua must never compare, test or do arithmetic on a hidden value here.
 --   Bound.InstallDotWatch(ns, {
 --     { key = "corruption",        -- settings dot_<key> (on unless default = false)
 --       name = "Corruption", icon = 136118, -- icon optional: else the spell's, once the spellbook finds it (82)
@@ -114,7 +115,9 @@ function lib.InstallDotWatch(ns, list, opts)
 		slot.name, slot.icon, slot.duration = cur.name, cur.icon, Duration(cur)
 		if slot.text then slot.text:SetText(slot.name) end
 		if slot.iconTex then slot.iconTex:SetTexture(slot.icon or 134400) end
-		if slot.mover then slot.mover:SetTexture(slot.icon or 134400) end
+		-- inside the game's button: a refusal waits for the next look
+		if slot.mover and not slot.iconBound then pcall(slot.mover.SetTexture, slot.mover, slot.icon or 134400) end -- else the game sets it
+		if slot.marker then pcall(slot.marker.SetTexture, slot.marker, slot.icon or 134400) end
 		return first ~= nil
 	end
 
@@ -140,68 +143,67 @@ function lib.InstallDotWatch(ns, list, opts)
 
 	local SetUp, PlaceBar, CastOnTarget, RetryOff
 
-	-- the game shows or hides the aura's button: our bar and marker follow (alpha: no Show in combat)
+	-- the game shows or hides the aura's button, and with it our bar, icon, seconds and marker: they
+	-- live inside it (the client drives only what the button owns, and in combat it refuses every call
+	-- from us into that subtree, since 84). Lua only notes it, for the pulse and the parked icon.
 	function SetUp(slot, up)
 		slot.up = up
-		local a = up and 1 or 0
-		if slot.bar then slot.bar:SetAlpha(a) end
-		if slot.marker then slot.marker:SetAlpha(a) end
 		if slot.parked then slot.parked:SetAlpha(up and 0 or 1) end
 	end
 
-	-- where the bar goes for the look: the bars' lane, or the timeline strip from "now" outwards.
-	-- Its length is duration / SCALE of the strip, so the end of the fill the game drains sits at the
-	-- time left; the icon rides that end. Longer than the strip: true length, clipped, and a static
-	-- marker past the far end while the game shows the debuff.
+	-- where the button goes for the look, and its bar with it. Out of combat only (a refusal is
+	-- caught by the caller). Bars: the button over the row's icon, the bar along the lane. Timelines:
+	-- the button at "now" on the strip; the bar runs out from there, its length duration / SCALE of
+	-- the strip, so the end of the fill the game drains sits at the time left and the icon rides it.
+	-- A clip of the strip's length inside the button cuts a longer one; a marker sits past its end.
 	function PlaceBar(slot, i)
-		local sb, look = slot.bar, ns.db and ns.db.dotLook or "bars"
+		local sb, ab, clip = slot.bar, slot.button, slot.clip
 		if not sb then return end
+		local look = ns.db and ns.db.dotLook or "bars"
 		local tex = sb:GetStatusBarTexture()
-		sb:ClearAllPoints()
+		ab:ClearAllPoints(); clip:ClearAllPoints(); sb:ClearAllPoints()
+		slot.timeText:ClearAllPoints()
+		slot.flash:ClearAllPoints()
 		if look == "bars" then
-			if sb:GetParent() ~= slot.barArea then sb:SetParent(slot.barArea) end
+			ab:SetAllPoints(slot.iconTex)
+			-- the clip spans icon and lane: the icon (a texture of the bar) sits on the button
+			clip:SetPoint("LEFT", ab, "LEFT"); clip:SetSize(ICON + GAP + BAR_W, ICON)
 			sb:SetOrientation("HORIZONTAL")
-			sb:SetAllPoints(slot.barArea)
+			sb:SetPoint("LEFT", clip, "LEFT", ICON + GAP, 0); sb:SetSize(BAR_W, ICON)
 			if tex then tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9) end
-			slot.mover:Hide()
-			if slot.marker then slot.marker:Hide() end
-			slot.flash:ClearAllPoints(); slot.flash:SetAllPoints(slot.row)
+			slot.mover:ClearAllPoints(); slot.mover:SetAllPoints(ab); slot.mover:Show()
+			slot.marker:Hide()
+			slot.timeText:SetPoint("RIGHT", clip, "RIGHT", -4, 0)
+			slot.flash:SetAllPoints(slot.row)
 			return
 		end
 		local strip, vertical = W.strip, look == "timelineV"
 		local len = STRIP * slot.duration / SCALE
-		local off = (i - 1) * STAGGER
-		if sb:GetParent() ~= strip then sb:SetParent(strip) end
+		local off = (i - 1) * STAGGER - (#ns.DotSlots() - 1) * STAGGER / 2
+		local zone = ICON + STRIP * (ns.db.dotPulse or 0) / SCALE -- the pulse lights the last seconds' stretch
+		ab:SetSize(ICON, ICON)
 		if tex then tex:SetVertexColor(1, 1, 1, 0) end -- the fill is only the icon's rail
-		slot.mover:ClearAllPoints()
+		slot.mover:ClearAllPoints(); slot.marker:ClearAllPoints()
 		if vertical then
+			ab:SetPoint("BOTTOM", strip, "BOTTOM", off, 0)
+			clip:SetPoint("BOTTOM", ab, "BOTTOM"); clip:SetSize(ICON, STRIP + ICON)
 			sb:SetOrientation("VERTICAL")
-			sb:SetPoint("BOTTOM", strip, "BOTTOM", off - (#ns.DotSlots() - 1) * STAGGER / 2, ICON / 2)
-			sb:SetSize(ICON, len)
+			sb:SetPoint("BOTTOM", clip, "BOTTOM", 0, ICON / 2); sb:SetSize(ICON, len)
 			slot.mover:SetPoint("CENTER", tex, "TOP")
+			slot.marker:SetPoint("BOTTOM", clip, "TOP", 0, 3)
+			slot.flash:SetPoint("BOTTOM", strip, "BOTTOM", off, 0); slot.flash:SetSize(ICON + 4, zone)
 		else
+			ab:SetPoint("LEFT", strip, "LEFT", 0, off)
+			clip:SetPoint("LEFT", ab, "LEFT"); clip:SetSize(STRIP + ICON, ICON)
 			sb:SetOrientation("HORIZONTAL")
-			sb:SetPoint("LEFT", strip, "LEFT", ICON / 2, off - (#ns.DotSlots() - 1) * STAGGER / 2)
-			sb:SetSize(len, ICON)
+			sb:SetPoint("LEFT", clip, "LEFT", ICON / 2, 0); sb:SetSize(len, ICON)
 			slot.mover:SetPoint("CENTER", tex, "RIGHT")
+			slot.marker:SetPoint("LEFT", clip, "RIGHT", 3, 0)
+			slot.flash:SetPoint("LEFT", strip, "LEFT", 0, off); slot.flash:SetSize(zone, ICON + 4)
 		end
 		slot.mover:Show()
-		slot.flash:ClearAllPoints()
-		slot.flash:SetPoint("CENTER", slot.mover, "CENTER"); slot.flash:SetSize(ICON + 4, ICON + 4)
-		if slot.duration > SCALE then
-			if not slot.marker then
-				slot.marker = frame:CreateTexture(nil, "OVERLAY")
-				slot.marker:SetSize(ICON - 4, ICON - 4); slot.marker:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-				slot.marker:SetAlpha(slot.up and 1 or 0)
-			end
-			slot.marker:SetTexture(slot.icon or 134400)
-			slot.marker:ClearAllPoints()
-			if vertical then slot.marker:SetPoint("BOTTOM", strip, "TOP", 0, 3)
-			else slot.marker:SetPoint("LEFT", strip, "RIGHT", 3, 0) end
-			slot.marker:Show()
-		elseif slot.marker then
-			slot.marker:Hide()
-		end
+		slot.marker:SetShown(slot.duration > SCALE)
+		slot.timeText:SetPoint("CENTER", slot.mover, "CENTER") -- on the icon: inside the clip's height
 	end
 
 	-- timelines: a debuff missing on the target is a dim icon parked just before "now", outside the
@@ -226,12 +228,14 @@ function lib.InstallDotWatch(ns, list, opts)
 		slot.parked:Show()
 	end
 
-	-- the game hands over the aura button (now or when the debuff first comes): our bar onto it
+	-- the game hands over the aura button (now or when the debuff first comes). Everything it shows
+	-- for us is made here, inside it: the client binds only what the button owns ("must be the owner
+	-- or a direct or indirect descendant of owner", seen in game with 83), and in combat refuses our
+	-- calls into it, so nothing is touched there again until the fight ends (since 84)
 	local function Init(slot, ab)
 		ab:ClearAllPoints()
 		if ab.SetMouseClickEnabled then ab:SetMouseClickEnabled(false) end
 		if ab.SetMouseMotionEnabled then ab:SetMouseMotionEnabled(false) end
-		ab:SetAllPoints(slot.iconTex)
 		ab:SetFrameLevel(slot.row:GetFrameLevel() + 2)
 		-- the game's buttons take no script hooks: a frame of our own inside says when it shows.
 		-- Made first: if the game refuses a child frame, nothing of ours is left behind (since 83)
@@ -239,18 +243,29 @@ function lib.InstallDotWatch(ns, list, opts)
 		watch:SetSize(1, 1); watch:SetPoint("CENTER")
 		watch:SetScript("OnShow", function() SetUp(slot, true) end)
 		watch:SetScript("OnHide", function() SetUp(slot, false) end)
-		-- our bar lives in our frames (the bars' lane or the timeline strip); the game drains it
-		local sb = CreateFrame("StatusBar", nil, frame)
-		sb:SetAlpha(0)
+		-- the button's own icon goes: the game writes the debuff's icon into ours (SetIcon), which a
+		-- group needs, as Lua can't change it in combat
+		local icon = ab.GetIcon and ab:GetIcon()
+		if icon then icon:Hide() end
+		local clip = CreateFrame("Frame", nil, ab)
+		clip:SetClipsChildren(true)
+		local sb = CreateFrame("StatusBar", nil, clip)
 		sb:SetStatusBarTexture(BAR_TEX)
 		local mover = sb:CreateTexture(nil, "OVERLAY")
 		mover:SetSize(ICON, ICON); mover:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 		mover:SetTexture(slot.icon or 134400)
+		local okI, errI = false, nil
+		if ab.SetIcon then okI, errI = pcall(ab.SetIcon, ab, mover) end
+		if not okI and errI then slot.iconErr = tostring(errI) end
+		local marker = ab:CreateTexture(nil, "OVERLAY")
+		marker:SetSize(ICON - 4, ICON - 4); marker:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		marker:SetTexture(slot.icon or 134400)
 		ab:SetDurationBar(sb, { direction = Enum.StatusBarTimerDirection.RemainingTime })
-		-- the seconds, written by the game into our text (since 83). On the watch frame, so they go
-		-- with the button; a refused binding leaves the bar without a number.
-		local fs = watch:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		fs:SetPoint("RIGHT", slot.barArea, "RIGHT", -4, 0)
+		-- the seconds, written by the game; a refused binding leaves the bar without a number
+		-- in the clip, so a debuff past the strip's end shows no stray number
+		local textHost = CreateFrame("Frame", nil, clip)
+		textHost:SetAllPoints(clip); textHost:SetFrameLevel(sb:GetFrameLevel() + 3)
+		local fs = textHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
 		local opts = {}
 		if C_StringUtil and C_StringUtil.CreateSecondsFormatter then
 			local okF, f = pcall(C_StringUtil.CreateSecondsFormatter)
@@ -261,6 +276,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		if not okT then fs:Hide(); slot.timeErr = tostring(errT) end
 		slot.timeText, slot.timeBound = fs, okT and true or false
 		slot.bar, slot.button, slot.mover, slot.watch = sb, ab, mover, watch
+		slot.clip, slot.marker, slot.iconBound = clip, marker, okI and true or false
 		slot.bound = true
 		PlaceBar(slot, slot.index or 1)
 		local vis = Safe(ab.IsVisible, ab)
@@ -305,6 +321,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		slot.row = row
 		local bg = row:CreateTexture(nil, "BACKGROUND")
 		bg:SetAllPoints(row); bg:SetColorTexture(0, 0, 0, 0.45)
+		slot.bg = bg
 		local icon = row:CreateTexture(nil, "ARTWORK")
 		icon:SetSize(ICON, ICON); icon:SetPoint("LEFT")
 		icon:SetTexture(slot.icon or 134400); icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
@@ -323,7 +340,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		over:SetAllPoints(area); over:SetFrameLevel(row:GetFrameLevel() + 10)
 		local text = over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		text:SetPoint("LEFT", 4, 0); text:SetText(slot.name)
-		slot.text = text
+		slot.text, slot.over = text, over
 		-- the pulse near the end: a flash over the row (bars) or around the icon (timelines)
 		local flash = CreateFrame("Frame", nil, frame)
 		flash:SetFrameLevel(row:GetFrameLevel() + 12)
@@ -384,20 +401,17 @@ function lib.InstallDotWatch(ns, list, opts)
 		local y = 0
 		for _, slot in ipairs(slots) do
 			slot.row:SetShown(shown[slot] and true or false)
-			slot.row:SetAlpha(bars and 1 or 0)
+			-- timelines: the row's own look goes, the row stays (it holds the game's button)
+			slot.bg:SetShown(bars); slot.iconTex:SetShown(bars); slot.over:SetShown(bars)
 			slot.index = shown[slot]
 			if shown[slot] then
 				slot.row:ClearAllPoints()
 				slot.row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
 				y = y + ROW_H + GAP
-				PlaceBar(slot, shown[slot])
+				pcall(PlaceBar, slot, shown[slot])
 				PlaceParked(slot, shown[slot])
 			else
 				PlaceParked(slot, nil)
-			end
-			if not shown[slot] and slot.bar then
-				slot.bar:SetAlpha(0)
-				if slot.marker then slot.marker:Hide() end
 			end
 		end
 		-- unlocked: sample icons spread along the strip, so the timeline can be placed
@@ -465,7 +479,9 @@ function lib.InstallDotWatch(ns, list, opts)
 			Layout()
 			frame:Show()
 		end
-		for _, slot in ipairs(slots) do slot.sample:SetShown(ns.unlocked and true or false) end
+		for _, slot in ipairs(slots) do
+			slot.sample:SetShown((ns.unlocked and (ns.db.dotLook or "bars") == "bars") and true or false)
+		end
 		local show
 		if ns.unlocked then show = true
 		elseif not ns.db.dots or not W.native then show = false
@@ -482,8 +498,9 @@ function lib.InstallDotWatch(ns, list, opts)
 		slot.name, slot.icon, slot.duration = e.name, e.icon, Duration(e)
 		slot.text:SetText(slot.name)
 		slot.iconTex:SetTexture(slot.icon or 134400)
-		if slot.mover then slot.mover:SetTexture(slot.icon or 134400) end
-		if slot.marker then slot.marker:SetTexture(slot.icon or 134400) end
+		-- inside the game's button: refused in combat; the next layout out of combat catches up
+		if slot.mover and not slot.iconBound then pcall(slot.mover.SetTexture, slot.mover, slot.icon or 134400) end -- else the game sets it
+		if slot.marker then pcall(slot.marker.SetTexture, slot.marker, slot.icon or 134400) end
 		if slot.parked then slot.parked:SetTexture(slot.icon or 134400) end
 		-- in combat the client may refuse changes to a bar it drains: keep going (since 83)
 		if slot.bar and slot.index then pcall(PlaceBar, slot, slot.index) end
@@ -657,7 +674,7 @@ function lib.InstallDotWatch(ns, list, opts)
 				tostring(slot.button ~= nil), slot.castID and (tostring(slot.castID) .. " (" .. slot.name .. ")") or "none"))
 			if slot.off then ns.Print("  off: the client refused pointing it at the target (tried again)") end
 			ns.Print(("  seconds %s"):format(tostring(slot.timeBound)))
-			for _, k in ipairs({ "nativeErr", "filterErr", "initErr", "timeErr", "retargetErr" }) do
+			for _, k in ipairs({ "nativeErr", "filterErr", "initErr", "timeErr", "iconErr", "retargetErr" }) do
 				if slot[k] then ns.Print("  " .. k .. ": " .. slot[k]) end
 			end
 		end
