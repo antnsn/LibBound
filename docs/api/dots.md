@@ -29,7 +29,7 @@ Bound.InstallDotWatch(ns, {
 | Field | Meaning |
 |---|---|
 | `key` | Settings key `dot_<key>` (the group's key for grouped entries) |
-| `name`, `icon` | Shown on the bar or timeline icon |
+| `name`, `icon` | Shown on the bar or timeline icon. `icon` may be left out (since 82): the spell's own icon is used once the spellbook finds it, for Forever's own spells whose IDs aren't known beforehand |
 | `ids` | Every rank's spell ID: the aura's ID. Ranks you know are also found by name in the spellbook (`C_SpellBook`), so a missing rank still works. May be `{}` for a spell whose ID is only known in game |
 | `duration` | Seconds, or `{ [id] = seconds }` per rank (the highest known rank counts). Places the timeline icon and times the pulse |
 | `castIDs` | Optional: casts that put it on (default `ids`) |
