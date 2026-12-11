@@ -48,6 +48,8 @@ The frame appears once one of the spells is known. `/<slash> ignore <debuff>` (a
 
 **Clicks cast on the member** (since 74): each mouse button is a macro, `/cast [@<unit>,help,nodead] <spell>` (as Decursive does on Forever); type `spell` with a `unit` attribute cast on the player instead. Grid cells keep `/cast [@mouseover,...]` as the default and the click guard writes the cell's current unit into `macrotext<n>` just before each click (a header may reassign units in combat). `lb-spell<n>` holds the spell names. An invalid unit casts nothing.
 
+**Class outline** (since 75): every grid cell has an outline just outside it in the member's class colour (`cell.me`), as Decursive does; 2 px on your own cell, 1 px on the others. The "best" border stays inside.
+
 **Cells per row** (`clPerRow`) widens in a big group so the grid stays at most five rows high (since 69): past five rows it goes to whole groups of five, at most ten a row, so a 40-player raid is four rows of ten.
 
 `/<slash> cleanse` (since 68) prints what the frame sees: the spells and types, every cell's unit and click attributes, whether its native aura display took, and each group member's debuffs as the client reports them, then saves the lines to `clProbe` for a bug report. It reads only.

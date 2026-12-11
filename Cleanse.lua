@@ -624,6 +624,12 @@ function lib.InstallCleanse(ns, cfg)
 		}
 		cell.SetBorder = function(self, on) for _, e in ipairs(self.edges) do e:SetAlpha(on and 1 or 0) end end
 		cell:SetBorder(false)
+		-- an outline just outside the cell in the member's class colour, as Decursive does; 2 px on your
+		-- own cell (MINOR 75). Outside, so the "best" border inside stays readable.
+		local me = CreateFrame("Frame", nil, top, "BackdropTemplate")
+		me:SetPoint("TOPLEFT", -1, 1); me:SetPoint("BOTTOMRIGHT", 1, -1)
+		me:Hide()
+		cell.me = me
 		SetFonts(cell, CellSize())
 		ns.UI.Highlight(cell, 0.12)
 		cell:SetScript("OnEnter", Tooltip)
@@ -636,6 +642,17 @@ function lib.InstallCleanse(ns, cfg)
 	local function PaintCell(cell, d, best)
 		local unit, db = cell.unit, ns.db
 		cell.data = d
+		if cell.me then
+			local ok, mine = pcall(UnitIsUnit, unit, "player")
+			local edge = (ok and not isSecret(mine) and mine) and 2 or 1
+			if cell.meEdge ~= edge then
+				cell.meEdge = edge
+				cell.me:SetPoint("TOPLEFT", -edge, edge); cell.me:SetPoint("BOTTOMRIGHT", edge, -edge)
+				cell.me:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = edge })
+			end
+			cell.me:SetBackdropBorderColor(ClassColor(unit))
+			cell.me:Show()
+		end
 		local status = Status(unit)
 		if db.clNames and CellSize() >= 26 then
 			local name = CleanName(UnitName(unit))
