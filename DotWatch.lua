@@ -11,6 +11,7 @@
 --       ids = { 172, 6222, ... },  -- every rank's spell ID (the aura's ID); known ranks are also found
 --                                  -- by name in the spellbook
 --       duration = 18,             -- seconds, or { [id] = seconds } per rank (timelines, the pulse)
+--       color = { 0.6, 0.3, 0.9 }, -- optional: the bar's colour (85); else the class colour
 --       castIDs = { ... },         -- optional: casts that put it on (default: ids)
 --       talent = 18265,            -- optional: shown only when this spell is known
 --       default = false,           -- optional: its switch starts off
@@ -27,12 +28,43 @@ if not lib or not lib.installing then return end
 
 local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2
 local STRIP, SCALE, STAGGER = 200, 30, 4 -- timeline: length in px for SCALE seconds; icons at one spot shift 4 px
-local BAR_TEX = "Interface\\TargetingFrame\\UI-StatusBar"
+local BAR_TEX = "Interface\\Buttons\\WHITE8x8" -- flat (85): the stock bar texture looked dated
+local TIME_W = 30 -- bars: room at the right end for the seconds; the name stops before it (85)
 
 local function Safe(fn, ...)
 	local ok, v = pcall(fn, ...)
 	if not ok then return nil, true end
 	return v, false
+end
+
+-- the seconds as a bare number ("12", "2m" from 90 s), formatted by the game: the default
+-- "12 Seconds" ran into the name (85). Fallback: one-letter units ("12s"); nil: the game's own.
+local function TimeFormatter()
+	local SU = C_StringUtil
+	if not SU then return nil end
+	local R = Enum and Enum.NumericRuleFormatRounding
+	if SU.CreateNumericRuleFormatter and R then
+		local ok, f = pcall(SU.CreateNumericRuleFormatter)
+		if ok and f and pcall(f.SetBreakpoints, f, {
+			{ threshold = 0, format = "%d", step = 1, rounding = R.Up },
+			{ threshold = 90, format = "%dm", step = 60, rounding = R.Up, components = { { div = 60 } } },
+		}) then return f end
+	end
+	if SU.CreateSecondsFormatter then
+		local ok, f = pcall(SU.CreateSecondsFormatter)
+		if not ok or not f then return nil end
+		local A, WS = Enum and Enum.SecondsFormatterAbbreviation, Enum and Enum.SecondsFormatterIntervalWhitespace
+		if A and f.SetDefaultAbbreviation then pcall(f.SetDefaultAbbreviation, f, A.OneLetter) end
+		if f.SetDesiredUnitCount then pcall(f.SetDesiredUnitCount, f, 1) end
+		if WS and f.SetStripIntervalWhitespace then pcall(f.SetStripIntervalWhitespace, f, WS.Strip) end
+		return f
+	end
+end
+
+-- a bar colour that reads under white text: a priest's class colour is white (85)
+local function BarColour(cc)
+	if not cc or (cc.r > 0.85 and cc.g > 0.85 and cc.b > 0.85) then return 0.55, 0.35, 0.85 end
+	return cc.r, cc.g, cc.b
 end
 
 function lib.InstallDotWatch(ns, list, opts)
@@ -45,7 +77,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local slot = byKey[k]
 		if not slot then
 			slot = { key = k, name = e.name, icon = e.icon, label = e.groupName or e.name, duration = e.duration,
-				members = {}, idSet = {}, default = e.default }
+				members = {}, idSet = {}, default = e.default, colour = e.color }
 			byKey[k] = slot
 			slots[#slots + 1] = slot
 		end
@@ -266,11 +298,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local textHost = CreateFrame("Frame", nil, clip)
 		textHost:SetAllPoints(clip); textHost:SetFrameLevel(sb:GetFrameLevel() + 3)
 		local fs = textHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
-		local opts = {}
-		if C_StringUtil and C_StringUtil.CreateSecondsFormatter then
-			local okF, f = pcall(C_StringUtil.CreateSecondsFormatter)
-			if okF and f then opts.textFormatter = f end
-		end
+		local opts = { textFormatter = TimeFormatter() }
 		local okT, errT = pcall(ab.SetDurationText, ab, fs, opts)
 		if not okT and opts.textFormatter then okT, errT = pcall(ab.SetDurationText, ab, fs, {}) end
 		if not okT then fs:Hide(); slot.timeErr = tostring(errT) end
@@ -320,7 +348,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		row:SetSize(ICON + GAP + BAR_W, ROW_H)
 		slot.row = row
 		local bg = row:CreateTexture(nil, "BACKGROUND")
-		bg:SetAllPoints(row); bg:SetColorTexture(0, 0, 0, 0.45)
+		bg:SetAllPoints(row); bg:SetColorTexture(0, 0, 0, 0.6)
 		slot.bg = bg
 		local icon = row:CreateTexture(nil, "ARTWORK")
 		icon:SetSize(ICON, ICON); icon:SetPoint("LEFT")
@@ -339,7 +367,8 @@ function lib.InstallDotWatch(ns, list, opts)
 		local over = CreateFrame("Frame", nil, row)
 		over:SetAllPoints(area); over:SetFrameLevel(row:GetFrameLevel() + 10)
 		local text = over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		text:SetPoint("LEFT", 4, 0); text:SetText(slot.name)
+		text:SetPoint("LEFT", 4, 0); text:SetPoint("RIGHT", -TIME_W, 0)
+		text:SetJustifyH("LEFT"); text:SetWordWrap(false); text:SetText(slot.name)
 		slot.text, slot.over = text, over
 		-- the pulse near the end: a flash over the row (bars) or around the icon (timelines)
 		local flash = CreateFrame("Frame", nil, frame)
@@ -376,7 +405,8 @@ function lib.InstallDotWatch(ns, list, opts)
 		W.strip, W.scalePx = strip, STRIP
 		local native = true
 		for _, slot in ipairs(slots) do
-			if cc then slot.r, slot.g, slot.b = cc.r, cc.g, cc.b end
+			local c = slot.colour
+			if c then slot.r, slot.g, slot.b = c[1], c[2], c[3] else slot.r, slot.g, slot.b = BarColour(cc) end
 			Row(slot)
 			-- seconds per rank resolved before the game may hand over a button (PlaceBar needs them)
 			slot.known = Known(slot)
