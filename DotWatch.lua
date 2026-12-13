@@ -173,7 +173,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		return true
 	end
 
-	local SetUp, PlaceBar, CastOnTarget, RetryOff
+	local SetUp, PlaceBar, CastOnTarget, RetryOff, PlaceScale
 
 	-- the game shows or hides the aura's button, and with it our bar, icon, seconds and marker: they
 	-- live inside it (the client drives only what the button owns, and in combat it refuses every call
@@ -401,8 +401,30 @@ function lib.InstallDotWatch(ns, list, opts)
 		local strip = CreateFrame("Frame", nil, frame)
 		strip:SetClipsChildren(true)
 		local sbg = strip:CreateTexture(nil, "BACKGROUND")
-		sbg:SetAllPoints(strip); sbg:SetColorTexture(0, 0, 0, 0.45)
+		sbg:SetAllPoints(strip); sbg:SetColorTexture(0, 0, 0, 0.35)
 		W.strip, W.scalePx = strip, STRIP
+		-- the scale (85): an edge, a rail down the middle, a tick every 5 s (10/20/30 brighter and
+		-- labelled), a bright line at "now". Ours, outside the game's buttons: placed by Layout
+		local deco = { edges = {}, ticks = {}, labels = {} }
+		for i = 1, 4 do
+			local e = strip:CreateTexture(nil, "BORDER")
+			e:SetColorTexture(0, 0, 0, 0.8); deco.edges[i] = e
+		end
+		deco.rail = strip:CreateTexture(nil, "BORDER")
+		deco.rail:SetColorTexture(1, 1, 1, 0.12)
+		for s = 5, SCALE, 5 do
+			local t = strip:CreateTexture(nil, "BORDER")
+			t:SetColorTexture(1, 1, 1, s % 10 == 0 and 0.3 or 0.14)
+			deco.ticks[#deco.ticks + 1] = { tex = t, s = s }
+		end
+		deco.now = strip:CreateTexture(nil, "ARTWORK")
+		deco.now:SetColorTexture(1, 0.82, 0.2, 0.9)
+		for s = 0, SCALE, 10 do
+			local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+			fs:SetText(s == 0 and "0" or tostring(s)); fs:SetAlpha(0.8)
+			deco.labels[#deco.labels + 1] = { fs = fs, s = s }
+		end
+		W.deco = deco
 		local native = true
 		for _, slot in ipairs(slots) do
 			local c = slot.colour
@@ -418,6 +440,48 @@ function lib.InstallDotWatch(ns, list, opts)
 		ns.MakeMovable(frame, "dotPoint")
 		frame.fadeOnly = true -- holds the game's containers: minimizing fades it in combat, never Hide (Card.lua)
 		ns.ApplyPoint(frame, "dotPoint")
+	end
+
+	-- the timeline's scale: "now" sits ICON / 2 in from the strip's start (where the game's bar
+	-- begins), t seconds STRIP * t / SCALE further on. Labels outside the strip (it clips)
+	function PlaceScale(look)
+		local d, strip = W.deco, W.strip
+		if not d then return end
+		local on, vertical = look ~= "bars", look == "timelineV"
+		local function At(s) return ICON / 2 + STRIP * s / SCALE end
+		local e = d.edges
+		for i = 1, 4 do e[i]:ClearAllPoints(); e[i]:SetShown(on) end
+		e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT"); e[1]:SetHeight(1)
+		e[2]:SetPoint("BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT"); e[2]:SetHeight(1)
+		e[3]:SetPoint("TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT"); e[3]:SetWidth(1)
+		e[4]:SetPoint("TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT"); e[4]:SetWidth(1)
+		d.rail:ClearAllPoints(); d.now:ClearAllPoints(); d.rail:SetShown(on); d.now:SetShown(on)
+		if vertical then
+			d.rail:SetPoint("BOTTOM", strip, "BOTTOM", 0, At(0)); d.rail:SetSize(2, STRIP)
+			d.now:SetPoint("CENTER", strip, "BOTTOM", 0, At(0)); d.now:SetPoint("LEFT", strip, "LEFT")
+			d.now:SetPoint("RIGHT", strip, "RIGHT"); d.now:SetHeight(2)
+		else
+			d.rail:SetPoint("LEFT", strip, "LEFT", At(0), 0); d.rail:SetSize(STRIP, 2)
+			d.now:SetPoint("CENTER", strip, "LEFT", At(0), 0); d.now:SetPoint("TOP", strip, "TOP")
+			d.now:SetPoint("BOTTOM", strip, "BOTTOM"); d.now:SetWidth(2)
+		end
+		for _, t in ipairs(d.ticks) do
+			local tex, long = t.tex, t.s % 10 == 0
+			tex:ClearAllPoints(); tex:SetShown(on)
+			if vertical then
+				tex:SetPoint("CENTER", strip, "BOTTOM", 0, At(t.s)); tex:SetHeight(1)
+				tex:SetWidth(long and strip:GetWidth() or strip:GetWidth() * 0.5)
+			else
+				tex:SetPoint("CENTER", strip, "LEFT", At(t.s), 0); tex:SetWidth(1)
+				tex:SetHeight(long and strip:GetHeight() or strip:GetHeight() * 0.5)
+			end
+		end
+		for _, l in ipairs(d.labels) do
+			local fs = l.fs
+			fs:ClearAllPoints(); fs:SetShown(on)
+			if vertical then fs:SetPoint("LEFT", strip, "BOTTOMRIGHT", 3, At(l.s))
+			else fs:SetPoint("TOP", strip, "BOTTOMLEFT", At(l.s), -2) end
+		end
 	end
 
 	-- out of combat: rows for the bars; for a timeline the rows stay (their containers live in them)
@@ -469,14 +533,15 @@ function lib.InstallDotWatch(ns, list, opts)
 		if look == "timelineV" then
 			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, ICON)
 			strip:SetSize(thick, STRIP + ICON)
-			frame:SetSize(math.max(thick, parked), STRIP + ICON * 3)
+			frame:SetSize(math.max(thick + 18, parked), STRIP + ICON * 3) -- 18: the labels
 		elseif look == "timelineH" then
-			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", ICON, 0)
+			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", ICON, 12) -- 12: the labels below
 			strip:SetSize(STRIP + ICON, thick)
-			frame:SetSize(STRIP + ICON * 3, math.max(thick, parked))
+			frame:SetSize(STRIP + ICON * 3, math.max(thick, parked) + 12)
 		else
 			frame:SetSize(ICON + GAP + BAR_W, math.max(ROW_H, y - GAP))
 		end
+		PlaceScale(look)
 	end
 
 	-- shown by alpha; while invisible it lets the mouse through (else a right-click there would
