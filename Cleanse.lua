@@ -815,11 +815,14 @@ function lib.InstallCleanse(ns, cfg)
 	-- cells when the group grows in combat, where the frame itself can't be resized (MINOR 71: in
 	-- Alterac Valley rows hung outside the box). List: the frame draws its own box.
 	local boxMode
+	local compact -- solo or a short row: the box hugs the cells, no title, as Decursive's (MINOR 90)
+	local PAD = 4 -- compact: room round the cells
 	local function AnchorBox()
 		if InCombatLockdown() or not box then return end
 		local grid = Mode() == "Grid" and header ~= nil and not ns.unlocked -- unlocked: placeholders, the frame's box
 		local last = (grid and petHeader and petHeader:IsShown() and petHeader:GetHeight() > 1) and petHeader or header
-		local key = (grid and (last == petHeader and "pet" or "grid") or "list") .. (ns.db.clBox == false and "-bare" or "") .. (ns.unlocked and "-unlocked" or "")
+		local key = (grid and (last == petHeader and "pet" or "grid") or "list") .. (ns.db.clBox == false and "-bare" or "") .. (ns.unlocked and "-unlocked" or "") .. ((grid and compact) and "-compact" or "")
+		title:SetShown(not (grid and compact)) -- list and unlocked always keep it
 		if key == boxMode then return end
 		boxMode = key
 		if ns.db.clBox == false and not ns.unlocked then -- no background or border (MINOR 76); unlocked keeps it to place the frame
@@ -830,8 +833,13 @@ function lib.InstallCleanse(ns, cfg)
 			ns.UI.Box(box, 0.85)
 			box:ClearAllPoints()
 			box:SetPoint("TOPLEFT", frame, "TOPLEFT")
-			box:SetPoint("RIGHT", frame, "RIGHT") -- at least the frame's width (the title)
-			box:SetPoint("BOTTOM", last, "BOTTOM", 0, -INSET)
+			if compact then -- follows the cells: grows with members joining in combat
+				box:SetPoint("RIGHT", header, "RIGHT", PAD, 0)
+				box:SetPoint("BOTTOM", last, "BOTTOM", 0, -PAD)
+			else
+				box:SetPoint("RIGHT", frame, "RIGHT") -- at least the frame's width (the title)
+				box:SetPoint("BOTTOM", last, "BOTTOM", 0, -INSET)
+			end
 			box:Show()
 		else
 			box:Hide()
@@ -841,6 +849,13 @@ function lib.InstallCleanse(ns, cfg)
 
 	local function FitFrame()
 		if InCombatLockdown() or not header then return end
+		-- one or two cells: no title and a tight box (MINOR 90). Unlocked keeps the full frame
+		local was = compact
+		compact = not ns.unlocked and Mode() == "Grid" and header:GetWidth() < 72 - INSET * 2
+		if compact ~= was then
+			header:ClearAllPoints()
+			header:SetPoint("TOPLEFT", compact and PAD or INSET, compact and -PAD or -TITLE_H)
+		end
 		AnchorBox()
 		-- as wide as a full row, so members joining in combat fill the row inside the box (the
 		-- height follows by itself: AnchorBox)
@@ -850,7 +865,11 @@ function lib.InstallCleanse(ns, cfg)
 			w = math.max(w, petHeader:GetWidth())
 			h = h + CGAP + petHeader:GetHeight()
 		end
-		frame:SetSize(math.max(72, INSET * 2 + w), TITLE_H + h + INSET)
+		if compact then
+			frame:SetSize(PAD * 2 + header:GetWidth(), PAD * 2 + h)
+		else
+			frame:SetSize(math.max(72, INSET * 2 + w), TITLE_H + h + INSET)
+		end
 	end
 
 	-- Layout --------------------------------------------------------------------------------
@@ -1003,7 +1022,7 @@ function lib.InstallCleanse(ns, cfg)
 			AnchorBox()
 			Quiet(false)
 			frame:Show(); frame:SetAlpha(1)
-			title:SetText(TITLE)
+			title:SetText(TITLE); title:Show()
 			if grid then PlaceholderGrid() else PlaceholderList() end
 			return
 		end
