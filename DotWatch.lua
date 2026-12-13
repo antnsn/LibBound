@@ -111,11 +111,15 @@ function lib.InstallDotWatch(ns, list, opts)
 	end
 	local W = { slots = slots, entries = list }
 	ns.dotWatch = W
+	local O = { mobs = {}, order = {}, blocks = {} } -- your other mobs (92): filled further down
+	W.others = O
 
 	ns.defaults.dots = opts.default ~= false
 	ns.defaults.dotLook = "bars"
 	ns.defaults.dotPulse = 3
 	ns.defaults.dotPoint = { "CENTER", "UIParent", "CENTER", 0, -180 }
+	ns.defaults.dotOthers = opts.default ~= false
+	ns.defaults.dotOthersPoint = { "CENTER", "UIParent", "CENTER", 240, -180 }
 	for _, slot in ipairs(slots) do ns.defaults["dot_" .. slot.key] = slot.default ~= false end
 
 	local frame
@@ -660,7 +664,7 @@ function lib.InstallDotWatch(ns, list, opts)
 	end
 	-- where a cast was sent (UNIT_SPELLCAST_SENT names it): the target then, or another mob by name
 	-- (mouseover, focus). Kept per cast GUID until it lands.
-	local sent = {}
+	local sent, sentName = {}, {}
 	local function SentKey(name)
 		if ns.IsSecret(name) or name == nil or name == "" then return TargetKey() end
 		-- the mob it went to, by GUID when readable: the mouseover or focus of that name, unless it
@@ -687,10 +691,14 @@ function lib.InstallDotWatch(ns, list, opts)
 	function ns.DotSent(castGUID, name)
 		if ns.IsSecret(castGUID) or castGUID == nil then return end
 		sent[castGUID] = SentKey(name)
+		sentName[castGUID] = (not ns.IsSecret(name) and name ~= "") and name or nil
 	end
 	function ns.DotCast(id, castGUID)
-		local key
-		if not ns.IsSecret(castGUID) and castGUID ~= nil then key = sent[castGUID]; sent[castGUID] = nil end
+		local key, name
+		if not ns.IsSecret(castGUID) and castGUID ~= nil then
+			key, name = sent[castGUID], sentName[castGUID]
+			sent[castGUID], sentName[castGUID] = nil, nil
+		end
 		local hit = castMap[id]
 		if not hit then return end
 		local slot = hit.slot
@@ -701,6 +709,11 @@ function lib.InstallDotWatch(ns, list, opts)
 		key = key or here
 		slot.casts[key] = { at = now, entry = hit.entry }
 		slot.castAt, slot.castID = now, id
+		if key == here and not name then
+			local n = Safe(UnitName, "target")
+			if not ns.IsSecret(n) then name = n end
+		end
+		if O.Cast then O.Cast(key, slot, hit.entry, now, name) end
 		-- only a cast on the current target changes what its slot shows (others wait for Retarget)
 		if key == here and slot.cast ~= hit.entry then Relabel(slot, hit.entry) end
 	end
@@ -839,12 +852,175 @@ function lib.InstallDotWatch(ns, list, opts)
 			function() return ns.db.dotLook == "bars" and "one bar per debuff"
 				or "one strip from now to your longest DoT; each icon slides toward now" end)) + 2)
 		p:Add(select(2, UI.Slider(p, p.y, "Pulse in the last", "dotPulse", 0, 10, 1, " s")) + 6)
+		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dotOthers", "Show your other mobs",
+			"A frame of its own: every other mob you put a DoT on, with a timer per DoT counted from your cast. Outdoors (in dungeons the game hides which mob is which).",
+			function() O.Draw(GetTime()) end)) + 6)
 		for _, slot in ipairs(slots) do
 			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dot_" .. slot.key, slot.label,
 				#slot.members > 1 and "One at a time: the slot shows the one you cast last." or "",
 				function() Update() end)) + 6)
 		end
 	end
+
+	-- Your other mobs (92) -------------------------------------------------------------------
+	-- A frame of its own (<Addon>DotOthers, settings dotOthers, dotOthersPoint): a block per mob you
+	-- put a DoT on that isn't your target, a bar per DoT counting down from your cast (your own casts
+	-- are never hidden; the duration is the learned one). Outdoors only for now: a mob is known by
+	-- its GUID, which Forever hides in instances ("?" casts are not kept). Plain frames of ours, so
+	-- they update freely in combat. A mob goes when it dies (seen on target, mouseover, focus or a
+	-- nameplate), when its last timer runs out, and when the fight ends.
+	local OB_W, OB_ICON, OB_ROW, OB_HEAD, OB_MAX = 180, 14, 15, 15, 6
+	local oframe
+	local function OFrame()
+		if oframe then return oframe end
+		oframe = CreateFrame("Frame", ns.addonName .. "DotOthers", UIParent)
+		oframe:SetSize(OB_W, 40); oframe:SetFrameStrata("LOW")
+		ns.MakeMovable(oframe, "dotOthersPoint")
+		ns.ApplyPoint(oframe, "dotOthersPoint")
+		oframe:Hide()
+		-- while shown: the bars count down, dead mobs go (made on first use: the settings exist by then)
+		local otick = 0
+		oframe:SetScript("OnUpdate", function(_, dt)
+			otick = otick + dt
+			if otick < 0.1 then return end
+			otick = 0
+			O.Draw(GetTime())
+		end)
+		return oframe
+	end
+	local function OBlock(i)
+		local b = O.blocks[i]
+		if b then return b end
+		b = CreateFrame("Frame", nil, OFrame())
+		b:SetWidth(OB_W)
+		local bg = b:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(b); bg:SetColorTexture(0, 0, 0, 0.55)
+		b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		b.name:SetPoint("TOPLEFT", 4, -2); b.name:SetPoint("TOPRIGHT", -4, -2)
+		b.name:SetJustifyH("LEFT"); b.name:SetWordWrap(false)
+		b.rows = {}
+		O.blocks[i] = b
+		return b
+	end
+	local function ORow(b, j)
+		local r = b.rows[j]
+		if r then return r end
+		r = CreateFrame("StatusBar", nil, b)
+		r:SetStatusBarTexture(BAR_TEX)
+		r:SetPoint("TOPLEFT", b, "TOPLEFT", 4 + OB_ICON + 2, -(OB_HEAD + (j - 1) * OB_ROW))
+		r:SetSize(OB_W - 8 - OB_ICON - 2, OB_ROW - 2)
+		local rbg = r:CreateTexture(nil, "BACKGROUND"); rbg:SetAllPoints(r); rbg:SetColorTexture(1, 1, 1, 0.08)
+		r.icon = b:CreateTexture(nil, "ARTWORK")
+		r.icon:SetSize(OB_ICON - 1, OB_ICON - 1); r.icon:SetPoint("RIGHT", r, "LEFT", -2, 0)
+		r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		r.label = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.label:SetPoint("LEFT", 3, 0); r.label:SetPoint("RIGHT", -30, 0)
+		r.label:SetJustifyH("LEFT"); r.label:SetWordWrap(false)
+		r.time = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		r.time:SetPoint("RIGHT", -3, 0)
+		b.rows[j] = r
+		return r
+	end
+	local function OText(left)
+		if left < 10 then return ("%.1f"):format(left) end
+		return tostring(math.ceil(left))
+	end
+	-- one block: its name and its timers, soonest to run out first
+	local function OFill(b, name, dots, now)
+		b.name:SetText(name or "?")
+		table.sort(dots, function(a, c) return (a.at + a.dur) < (c.at + c.dur) end)
+		for j, d in ipairs(dots) do
+			local r = ORow(b, j)
+			local left = math.max(0, d.dur - (now - d.at))
+			r:SetMinMaxValues(0, d.dur); r:SetValue(left)
+			local warn = left <= (ns.db.dotPulse or 0)
+			r:SetStatusBarColor(warn and 1 or d.slot.r or 0.6, warn and 0.35 or d.slot.g or 0.45, warn and 0.2 or d.slot.b or 0.9, 0.9)
+			r.icon:SetTexture(d.entry.icon or d.slot.icon or 134400)
+			r.label:SetText(d.entry.name)
+			r.time:SetText(OText(left))
+			r:Show(); r.icon:Show()
+		end
+		for j = #dots + 1, #b.rows do b.rows[j]:Hide(); b.rows[j].icon:Hide() end
+		b:SetHeight(OB_HEAD + #dots * OB_ROW + 3)
+	end
+	-- dead mobs go: any unit we can see that is one of them
+	local OUNITS = { "target", "mouseover", "focus" }
+	for i = 1, 40 do OUNITS[#OUNITS + 1] = "nameplate" .. i end
+	function O.Reap()
+		if not next(O.mobs) then return end
+		for _, u in ipairs(OUNITS) do
+			local g = Safe(UnitGUID, u)
+			if g ~= nil and not ns.IsSecret(g) and O.mobs[g] then
+				local dead = Safe(UnitIsDead, u)
+				if not ns.IsSecret(dead) and dead then
+					O.mobs[g] = nil
+				end
+			end
+		end
+	end
+	function O.Draw(now)
+		if not oframe and not (ns.unlocked or next(O.mobs)) then return end
+		local f = OFrame()
+		now = now or GetTime()
+		O.Reap() -- also while hidden: a mob may die as your target, with nothing else shown
+		local here, keep = TargetKey(), {}
+		for _, key in ipairs(O.order) do
+			local mob = O.mobs[key]
+			if mob then
+				for k, d in pairs(mob.dots) do if now - d.at >= d.dur then mob.dots[k] = nil end end
+				if next(mob.dots) then keep[#keep + 1] = key else O.mobs[key] = nil end
+			end
+		end
+		O.order = keep
+		local n, y = 0, 0
+		local function Place(b)
+			b:ClearAllPoints(); b:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -y)
+			y = y + b:GetHeight() + 4
+			b:Show()
+		end
+		if ns.db.dotOthers then
+			for _, key in ipairs(keep) do
+				if key ~= here and n < OB_MAX then
+					n = n + 1
+					local mob, dots = O.mobs[key], {}
+					for _, d in pairs(mob.dots) do dots[#dots + 1] = d end
+					local b = OBlock(n)
+					OFill(b, mob.name, dots, now)
+					Place(b)
+				end
+			end
+		end
+		if n == 0 and ns.unlocked then -- placing the frame: a sample block
+			local dots = {}
+			for i, slot in ipairs(ns.DotSlots()) do
+				if i > 2 then break end
+				dots[#dots + 1] = { at = now - 4 * i, dur = slot.duration or 18, entry = slot.cur or slot.members[1], slot = slot }
+			end
+			if #dots > 0 then n = 1; OFill(OBlock(1), "Your other mobs", dots, now); Place(O.blocks[1]) end
+		end
+		for i = n + 1, #O.blocks do O.blocks[i]:Hide() end
+		f:SetHeight(math.max(20, y - 4))
+		f:SetShown(n > 0)
+	end
+	function O.Cast(key, slot, entry, now, name)
+		if key == nil or key == "?" or key == "ambiguous" then return end
+		local mob = O.mobs[key]
+		if not mob then
+			mob = { dots = {} }
+			O.mobs[key] = mob
+			O.order[#O.order + 1] = key
+		end
+		if name then mob.name = name end
+		mob.dots[slot.key] = { at = now, dur = Duration(entry), entry = entry, slot = slot }
+		O.Draw(now)
+	end
+	function O.Clear()
+		wipe(O.mobs); wipe(O.order)
+		O.Draw()
+	end
+	local baseUpdate = Update
+	Update = function() baseUpdate(); O.Draw(GetTime()) end
+	M.Update = Update
+	ns.DotRefresh = Update
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
@@ -895,6 +1071,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		if event == "PLAYER_TARGET_CHANGED" then Retarget() end
 		if event == "PLAYER_REGEN_ENABLED" then
 			RetryOff()
+			O.Clear() -- the fight is over: its mobs are dead or reset
 			for _, slot in ipairs(slots) do slot.casts = nil end
 			wipe(sent)
 		end
