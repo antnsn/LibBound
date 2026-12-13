@@ -26,7 +26,8 @@
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end
 
-local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2
+local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2 -- ICON: the look's icon size, set by Layout (87)
+local BAR_ICON, TL_ICON = 18, 24 -- bars keep 18; timeline icons are bigger (87)
 local STRIP, SCALE, STAGGER = 200, 30, 4 -- timeline: length in px for SCALE seconds; icons at one spot shift 4 px
 local BAR_TEX = "Interface\\Buttons\\WHITE8x8" -- flat (85): the stock bar texture looked dated
 local TIME_W = 30 -- bars: room at the right end for the seconds; the name stops before it (85)
@@ -123,6 +124,10 @@ function lib.InstallDotWatch(ns, list, opts)
 
 	-- seconds the shown member lasts: per rank, the highest known rank's value
 	local function Duration(e)
+		-- what the game said the debuff lasts, when it could be read (Forever's differ from Classic's;
+		-- the timeline's icons sit wrong on its scale otherwise) (87)
+		local learned = ns.db and ns.db.dotDur and ns.db.dotDur[e.name]
+		if type(learned) == "number" and learned > 0 then return learned end
 		local d = e.duration
 		if type(d) ~= "table" then return d or SCALE end
 		local best, bestID
@@ -204,6 +209,7 @@ function lib.InstallDotWatch(ns, list, opts)
 			sb:SetPoint("LEFT", clip, "LEFT", ICON + GAP, 0); sb:SetSize(BAR_W, ICON)
 			if tex then tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9) end
 			slot.mover:ClearAllPoints(); slot.mover:SetAllPoints(ab); slot.mover:Show()
+			if _G.GameFontHighlightSmallOutline then slot.timeText:SetFontObject(_G.GameFontHighlightSmallOutline) end
 			slot.marker:Hide()
 			slot.timeText:SetPoint("RIGHT", clip, "RIGHT", -4, 0)
 			slot.flash:SetAllPoints(slot.row)
@@ -233,7 +239,8 @@ function lib.InstallDotWatch(ns, list, opts)
 			slot.marker:SetPoint("LEFT", clip, "RIGHT", 3, 0)
 			slot.flash:SetPoint("LEFT", strip, "LEFT", 0, off); slot.flash:SetSize(zone, ICON + 4)
 		end
-		slot.mover:Show()
+		slot.mover:SetSize(ICON, ICON); slot.marker:SetSize(ICON - 4, ICON - 4); slot.mover:Show()
+		if _G.GameFontHighlightOutline then slot.timeText:SetFontObject(_G.GameFontHighlightOutline) end -- bigger on the bigger icon
 		slot.marker:SetShown(slot.duration > SCALE)
 		slot.timeText:SetPoint("CENTER", slot.mover, "CENTER") -- on the icon: inside the clip's height
 	end
@@ -242,7 +249,8 @@ function lib.InstallDotWatch(ns, list, opts)
 	-- strip. It needs no button from the game, which may come only when the debuff first does.
 	local function PlaceParked(slot, i)
 		local look = ns.db.dotLook or "bars"
-		if look == "bars" or not i then
+		-- only while placing the frame (87): the game's show/hide never reached us, so they stayed dim under live icons
+		if look == "bars" or not i or not ns.unlocked then
 			if slot.parked then slot.parked:Hide() end
 			return
 		end
@@ -252,7 +260,7 @@ function lib.InstallDotWatch(ns, list, opts)
 			slot.parked:SetDesaturated(true); slot.parked:SetVertexColor(0.6, 0.6, 0.6)
 		end
 		local strip = W.strip
-		slot.parked:SetTexture(slot.icon or 134400)
+		slot.parked:SetTexture(slot.icon or 134400); slot.parked:SetSize(ICON - 4, ICON - 4)
 		slot.parked:ClearAllPoints()
 		if look == "timelineV" then slot.parked:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", (i - 1) * (ICON - 3), -3)
 		else slot.parked:SetPoint("TOPRIGHT", strip, "TOPLEFT", -3, -(i - 1) * (ICON - 3)) end
@@ -286,6 +294,10 @@ function lib.InstallDotWatch(ns, list, opts)
 		local mover = sb:CreateTexture(nil, "OVERLAY")
 		mover:SetSize(ICON, ICON); mover:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 		mover:SetTexture(slot.icon or 134400)
+		-- a thin dark edge round the icon (87), made here like everything the button shows
+		local edge = sb:CreateTexture(nil, "ARTWORK")
+		edge:SetColorTexture(0, 0, 0, 0.9)
+		edge:SetPoint("TOPLEFT", mover, "TOPLEFT", -1, 1); edge:SetPoint("BOTTOMRIGHT", mover, "BOTTOMRIGHT", 1, -1)
 		local okI, errI = false, nil
 		if ab.SetIcon then okI, errI = pcall(ab.SetIcon, ab, mover) end
 		if not okI and errI then slot.iconErr = tostring(errI) end
@@ -401,7 +413,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local strip = CreateFrame("Frame", nil, frame)
 		strip:SetClipsChildren(true)
 		local sbg = strip:CreateTexture(nil, "BACKGROUND")
-		sbg:SetAllPoints(strip); sbg:SetColorTexture(0, 0, 0, 0.35)
+		sbg:SetAllPoints(strip); sbg:SetColorTexture(0, 0, 0, 0.55)
 		W.strip, W.scalePx = strip, STRIP
 		-- the scale (85): an edge, a rail down the middle, a tick every 5 s (10/20/30 brighter and
 		-- labelled), a bright line at "now". Ours, outside the game's buttons: placed by Layout
@@ -458,12 +470,13 @@ function lib.InstallDotWatch(ns, list, opts)
 		d.rail:ClearAllPoints(); d.now:ClearAllPoints(); d.rail:SetShown(on); d.now:SetShown(on)
 		if vertical then
 			d.rail:SetPoint("BOTTOM", strip, "BOTTOM", 0, At(0)); d.rail:SetSize(2, STRIP)
-			d.now:SetPoint("CENTER", strip, "BOTTOM", 0, At(0)); d.now:SetPoint("LEFT", strip, "LEFT")
-			d.now:SetPoint("RIGHT", strip, "RIGHT"); d.now:SetHeight(2)
+			-- corner anchors: "LEFT" is the side's middle, which pulled the line up the strip (86)
+			d.now:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, At(0)); d.now:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(0))
+			d.now:SetHeight(2)
 		else
 			d.rail:SetPoint("LEFT", strip, "LEFT", At(0), 0); d.rail:SetSize(STRIP, 2)
-			d.now:SetPoint("CENTER", strip, "LEFT", At(0), 0); d.now:SetPoint("TOP", strip, "TOP")
-			d.now:SetPoint("BOTTOM", strip, "BOTTOM"); d.now:SetWidth(2)
+			d.now:SetPoint("TOP", strip, "TOPLEFT", At(0), 0); d.now:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(0), 0)
+			d.now:SetWidth(2)
 		end
 		for _, t in ipairs(d.ticks) do
 			local tex, long = t.tex, t.s % 10 == 0
@@ -489,6 +502,7 @@ function lib.InstallDotWatch(ns, list, opts)
 	local function Layout()
 		local look = ns.db.dotLook or "bars"
 		local bars = look == "bars"
+		ICON = bars and BAR_ICON or TL_ICON
 		local list = ns.DotSlots()
 		local shown = {}
 		for i, slot in ipairs(list) do shown[slot] = i end
@@ -803,8 +817,32 @@ function lib.InstallDotWatch(ns, list, opts)
 	for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_SENT" }) do
 		if not pcall(ev.RegisterUnitEvent, ev, e, "player") then pcall(ev.RegisterEvent, ev, e) end
 	end
+	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "target")
+	-- learn each debuff's real duration while the target's auras can be read (in the open world;
+	-- hidden in instance combat): stored by name, used from the next layout out of combat (87)
+	local function Learn()
+		if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return end
+		local names = {}
+		for _, slot in ipairs(slots) do for _, e in ipairs(slot.members) do names[e.name] = true end end
+		for i = 1, 40 do
+			local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "target", i, "HARMFUL|PLAYER")
+			if not ok or a == nil or ns.IsSecret(a) then return end
+			local n, d = a.name, a.duration
+			if ns.IsSecret(n) or ns.IsSecret(d) then return end
+			if n and names[n] and type(d) == "number" and d > 0 then
+				d = math.floor(d + 0.5)
+				ns.db.dotDur = ns.db.dotDur or {}
+				if ns.db.dotDur[n] ~= d then ns.db.dotDur[n] = d; W.durChanged = true end
+			end
+		end
+	end
 	ev:SetScript("OnEvent", function(_, event, unit, a2, a3)
 		if not ns.db then return end
+		if event == "UNIT_AURA" then
+			pcall(Learn)
+			if W.durChanged and not InCombatLockdown() then W.durChanged = nil; Update() end
+			return
+		end
 		if event == "UNIT_SPELLCAST_SENT" then -- unit, target name, cast GUID, spell ID
 			if not ns.IsSecret(unit) and unit == "player" and frame then ns.DotSent(a3, a2) end
 			return
