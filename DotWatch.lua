@@ -30,6 +30,7 @@ local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2 -- ICON: the look's icon size, se
 local BAR_ICON, TL_ICON = 18, 24 -- bars keep 18; timeline icons are bigger (87)
 local STRIP, SCALE = 200, 30 -- timeline: length in px for SCALE seconds; SCALE: set by Layout (89)
 local MAX_SCALE = 60 -- the longest the timeline stretches to; a longer debuff runs past its end
+local RECENT = 300 -- seconds a cast counts toward the timeline's length (90)
 local LANE, TRAIL = 30, 3 -- timeline (88): each debuff its own lane; the comet's tail behind the icon
 local BAR_TEX = "Interface\\Buttons\\WHITE8x8" -- flat (85): the stock bar texture looked dated
 local TIME_W = 30 -- bars: room at the right end for the seconds; the name stops before it (85)
@@ -525,11 +526,20 @@ function lib.InstallDotWatch(ns, list, opts)
 		local bars = look == "bars"
 		ICON = bars and BAR_ICON or TL_ICON
 		local list = ns.DotSlots()
-		-- the timeline fits the longest debuff shown, in steps of 5 s, 10 to 60 (89): a 60 s one no
-		-- longer ran off the end with its icon cut away
-		local longest = 10
-		for _, slot in ipairs(list) do longest = math.max(longest, slot.duration or 0) end
-		SCALE = math.min(MAX_SCALE, math.ceil(longest / 5) * 5)
+		-- the timeline fits what you use (91): the debuffs cast in the last 5 minutes; nothing lately,
+		-- the ones up to 30 s, so a long one you don't use (a 60 s Vampiric Embrace) doesn't stretch
+		-- it. Steps of 5 s, 10 to 60. Set out of combat only (the game's buttons are locked in it)
+		local now, longest, recent = GetTime(), 0, false
+		for _, slot in ipairs(list) do
+			if slot.castAt and now - slot.castAt < RECENT then recent = true; longest = math.max(longest, slot.duration or 0) end
+		end
+		if not recent then
+			for _, slot in ipairs(list) do
+				if (slot.duration or 0) <= 30 then longest = math.max(longest, slot.duration or 0) end
+			end
+		end
+		if longest == 0 then for _, slot in ipairs(list) do longest = math.max(longest, slot.duration or 0) end end
+		SCALE = math.min(MAX_SCALE, math.max(10, math.ceil(longest / 5) * 5))
 		W.scaleSec = SCALE
 		local shown = {}
 		for i, slot in ipairs(list) do shown[slot] = i end
@@ -875,7 +885,11 @@ function lib.InstallDotWatch(ns, list, opts)
 			return
 		end
 		if event == "UNIT_SPELLCAST_SUCCEEDED" then -- unit, cast GUID, spell ID
-			if not ns.IsSecret(unit) and unit == "player" and not ns.IsSecret(a3) and frame then ns.DotCast(a3, a2) end
+			if not ns.IsSecret(unit) and unit == "player" and not ns.IsSecret(a3) and frame then
+				ns.DotCast(a3, a2)
+				-- a pull cast out of combat: the timeline may grow to fit it before the fight (91)
+				if not InCombatLockdown() and (ns.db.dotLook or "bars") ~= "bars" then Update() end
+			end
 			return
 		end
 		if event == "PLAYER_TARGET_CHANGED" then Retarget() end
