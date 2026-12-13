@@ -28,8 +28,9 @@ if not lib or not lib.installing then return end
 
 local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2 -- ICON: the look's icon size, set by Layout (87)
 local BAR_ICON, TL_ICON = 18, 24 -- bars keep 18; timeline icons are bigger (87)
-local STRIP, SCALE = 200, 30 -- timeline: length in px for SCALE seconds
-local LANE, TRAIL = 30, 6 -- timeline (88): each debuff its own lane; the comet's tail behind the icon
+local STRIP, SCALE = 200, 30 -- timeline: length in px for SCALE seconds; SCALE: set by Layout (89)
+local MAX_SCALE = 60 -- the longest the timeline stretches to; a longer debuff runs past its end
+local LANE, TRAIL = 30, 3 -- timeline (88): each debuff its own lane; the comet's tail behind the icon
 local BAR_TEX = "Interface\\Buttons\\WHITE8x8" -- flat (85): the stock bar texture looked dated
 local TIME_W = 30 -- bars: room at the right end for the seconds; the name stops before it (85)
 
@@ -144,7 +145,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		local learned = ns.db and ns.db.dotDur and ns.db.dotDur[e.name]
 		if type(learned) == "number" and learned > 0 then return learned end
 		local d = e.duration
-		if type(d) ~= "table" then return d or SCALE end
+		if type(d) ~= "table" then return d or 30 end
 		local best, bestID
 		for id, sec in pairs(d) do
 			local k = Safe(IsPlayerSpell, id)
@@ -152,7 +153,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		end
 		if best then return best end
 		for _, sec in pairs(d) do best = math.max(best or 0, sec) end
-		return best or SCALE
+		return best or 30
 	end
 
 	-- known: some member is; the slot shows the member you cast last, else the first one you know
@@ -434,27 +435,20 @@ function lib.InstallDotWatch(ns, list, opts)
 		local sbg = strip:CreateTexture(nil, "BACKGROUND")
 		sbg:SetAllPoints(strip); sbg:SetTexture(BAR_TEX)
 		W.strip, W.scalePx = strip, STRIP
-		-- the scale (88): dark at now, fading out toward 30 s; a faint track per lane in the debuff's
-		-- colour; a red glow over the last seconds; a glowing line at now; notches every 5 s at the
-		-- edges (10/20/30 labelled). Ours, outside the game's buttons: placed by Layout
-		local deco = { bg = sbg, ticks = {}, labels = {}, tracks = {} }
-		for s = 5, SCALE, 5 do
+		-- the scale (89): a quiet ruler on one side (a notch every 5 s, three labels), a faint
+		-- ground from now to the far end, a sharp line at now. Ours, outside the game's buttons
+		local deco = { bg = sbg, ticks = {}, labels = {} }
+		for s = 5, MAX_SCALE, 5 do
 			local t = strip:CreateTexture(nil, "BORDER")
-			t:SetColorTexture(1, 1, 1, s % 10 == 0 and 0.45 or 0.2)
-			local t2 = strip:CreateTexture(nil, "BORDER")
-			t2:SetColorTexture(1, 1, 1, s % 10 == 0 and 0.45 or 0.2)
-			deco.ticks[#deco.ticks + 1] = { tex = t, tex2 = t2, s = s }
+			deco.ticks[#deco.ticks + 1] = { tex = t, s = s }
 		end
-		deco.danger = strip:CreateTexture(nil, "BORDER")
-		deco.danger:SetTexture(BAR_TEX)
-		deco.glow = strip:CreateTexture(nil, "ARTWORK")
-		deco.glow:SetTexture(BAR_TEX)
+		deco.axis = strip:CreateTexture(nil, "BORDER")
+		deco.axis:SetColorTexture(1, 1, 1, 0.3)
 		deco.now = strip:CreateTexture(nil, "ARTWORK", nil, 1)
-		deco.now:SetColorTexture(1, 0.85, 0.35, 1)
-		for s = 0, SCALE, 10 do
+		deco.now:SetColorTexture(1, 0.85, 0.35, 0.95)
+		for k = 1, 3 do
 			local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-			fs:SetText(s == 0 and "0" or tostring(s)); fs:SetAlpha(0.8)
-			deco.labels[#deco.labels + 1] = { fs = fs, s = s }
+			fs:SetAlpha(0.75); deco.labels[k] = fs
 		end
 		W.deco = deco
 		local native = true
@@ -475,80 +469,52 @@ function lib.InstallDotWatch(ns, list, opts)
 	end
 
 	-- the timeline's scale: "now" sits ICON / 2 in from the strip's start (where the game's bar
-	-- begins), t seconds STRIP * t / SCALE further on. Labels outside the strip (it clips)
-	function PlaceScale(look, list)
+	-- begins), t seconds STRIP * t / SCALE further on. SCALE fits the longest debuff shown (89).
+	-- Labels outside the strip (it clips). Corner anchors only: "LEFT" is a side's middle (86)
+	function PlaceScale(look)
 		local d, strip = W.deco, W.strip
 		if not d then return end
 		local on, vertical = look ~= "bars", look == "timelineV"
 		local function At(s) return ICON / 2 + STRIP * s / SCALE end
-		-- corner anchors only: "LEFT" is a side's middle (it pulled the now line up the strip in 86)
-		local function Across(tex, s, w) -- a line across the strip at s seconds
-			tex:ClearAllPoints()
-			if vertical then
-				tex:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, At(s)); tex:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(s))
-				tex:SetHeight(w)
-			else
-				tex:SetPoint("TOP", strip, "TOPLEFT", At(s), 0); tex:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(s), 0)
-				tex:SetWidth(w)
-			end
+		local far = At(SCALE) + ICON / 2
+		-- the ground: from now to the far end, fading out
+		d.bg:ClearAllPoints(); d.bg:SetShown(on)
+		if vertical then
+			d.bg:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, At(0)); d.bg:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, far)
+		else
+			d.bg:SetPoint("TOPLEFT", strip, "TOPLEFT", At(0), 0); d.bg:SetPoint("BOTTOMRIGHT", strip, "BOTTOMLEFT", far, 0)
 		end
-		local function Span(tex, s0, s1) -- a stretch of the strip from s0 to s1 seconds, across it
-			tex:ClearAllPoints()
-			if vertical then
-				tex:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, s0); tex:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, s1)
-			else
-				tex:SetPoint("TOPLEFT", strip, "TOPLEFT", s0, 0); tex:SetPoint("BOTTOMRIGHT", strip, "BOTTOMLEFT", s1, 0)
-			end
+		if not Fade(d.bg, vertical, 0, 0, 0, 0.45, 0.05) then d.bg:SetVertexColor(0, 0, 0, 0.3) end
+		-- now
+		d.now:ClearAllPoints(); d.now:SetShown(on)
+		if vertical then
+			d.now:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, At(0)); d.now:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(0)); d.now:SetHeight(2)
+		else
+			d.now:SetPoint("TOP", strip, "TOPLEFT", At(0), 0); d.now:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(0), 0); d.now:SetWidth(2)
 		end
-		-- dark at now, almost gone at the far end
-		Fade(d.bg, vertical, 0, 0, 0, 0.75, 0.12)
-		-- the last seconds: red, strongest at now (the pulse setting's stretch, at least 3 s)
-		local warn = math.max(3, ns.db.dotPulse or 0)
-		Span(d.danger, 0, At(warn)); d.danger:SetShown(on)
-		Fade(d.danger, vertical, 1, 0.2, 0.15, 0.35, 0)
-		-- now: a soft glow and a sharp line on it
-		Across(d.glow, 0, 10); d.glow:SetShown(on); d.glow:SetVertexColor(1, 0.8, 0.3, 0.25)
-		Across(d.now, 0, 2); d.now:SetShown(on)
-		-- notches at both edges, longer at 10 / 20 / 30
+		-- the ruler: on the right (up) or along the bottom (across)
+		d.axis:ClearAllPoints(); d.axis:SetShown(on)
+		if vertical then
+			d.axis:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, At(0)); d.axis:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, At(SCALE)); d.axis:SetWidth(1)
+		else
+			d.axis:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", At(0), 0); d.axis:SetPoint("BOTTOMRIGHT", strip, "BOTTOMLEFT", At(SCALE), 0); d.axis:SetHeight(1)
+		end
+		local step = SCALE > 30 and 10 or 5
 		for _, t in ipairs(d.ticks) do
-			local n = t.s % 10 == 0 and 6 or 3
-			for k, tex in ipairs({ t.tex, t.tex2 }) do
-				tex:ClearAllPoints(); tex:SetShown(on)
-				if vertical then
-					tex:SetPoint(k == 1 and "LEFT" or "RIGHT", strip, k == 1 and "BOTTOMLEFT" or "BOTTOMRIGHT", 0, At(t.s))
-					tex:SetSize(n, 1)
-				else
-					tex:SetPoint(k == 1 and "TOP" or "BOTTOM", strip, k == 1 and "TOPLEFT" or "BOTTOMLEFT", At(t.s), 0)
-					tex:SetSize(1, n)
-				end
+			local tex, show = t.tex, on and t.s <= SCALE and t.s % step == 0
+			tex:ClearAllPoints(); tex:SetShown(show and true or false)
+			if show then
+				local major = t.s % (step * 2) == 0 or t.s == SCALE
+				tex:SetColorTexture(1, 1, 1, major and 0.5 or 0.25)
+				if vertical then tex:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(t.s)); tex:SetSize(major and 5 or 3, 1)
+				else tex:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(t.s), 0); tex:SetSize(1, major and 5 or 3) end
 			end
 		end
-		-- a faint track down each lane, in its debuff's colour
-		list = list or {}
-		for i = 1, math.max(#list, #d.tracks) do
-			local tr, slot = d.tracks[i], list[i]
-			if slot and not tr then tr = strip:CreateTexture(nil, "BORDER", nil, -1); d.tracks[i] = tr end
-			if tr then
-				tr:ClearAllPoints()
-				tr:SetShown((on and slot) and true or false)
-				if slot then
-					local lane = (i - 0.5) * LANE
-					tr:SetColorTexture(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.22)
-					if vertical then
-						tr:SetPoint("BOTTOM", strip, "BOTTOMLEFT", lane, At(0)); tr:SetPoint("TOP", strip, "TOPLEFT", lane, 0)
-						tr:SetWidth(2)
-					else
-						tr:SetPoint("LEFT", strip, "TOPLEFT", At(0), -lane); tr:SetPoint("RIGHT", strip, "TOPRIGHT", 0, -lane)
-						tr:SetHeight(2)
-					end
-				end
-			end
-		end
-		for _, l in ipairs(d.labels) do
-			local fs = l.fs
-			fs:ClearAllPoints(); fs:SetShown(on)
-			if vertical then fs:SetPoint("LEFT", strip, "BOTTOMRIGHT", 3, At(l.s))
-			else fs:SetPoint("TOP", strip, "BOTTOMLEFT", At(l.s), -2) end
+		local marks = { 0, math.floor(SCALE / 2 + 0.5), SCALE }
+		for k, fs in ipairs(d.labels) do
+			fs:ClearAllPoints(); fs:SetShown(on); fs:SetText(tostring(marks[k]))
+			if vertical then fs:SetPoint("LEFT", strip, "BOTTOMRIGHT", 3, At(marks[k]))
+			else fs:SetPoint("TOP", strip, "BOTTOMLEFT", At(marks[k]), -2) end
 		end
 	end
 
@@ -559,6 +525,12 @@ function lib.InstallDotWatch(ns, list, opts)
 		local bars = look == "bars"
 		ICON = bars and BAR_ICON or TL_ICON
 		local list = ns.DotSlots()
+		-- the timeline fits the longest debuff shown, in steps of 5 s, 10 to 60 (89): a 60 s one no
+		-- longer ran off the end with its icon cut away
+		local longest = 10
+		for _, slot in ipairs(list) do longest = math.max(longest, slot.duration or 0) end
+		SCALE = math.min(MAX_SCALE, math.ceil(longest / 5) * 5)
+		W.scaleSec = SCALE
 		local shown = {}
 		for i, slot in ipairs(list) do shown[slot] = i end
 		local y = 0
@@ -610,7 +582,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		else
 			frame:SetSize(ICON + GAP + BAR_W, math.max(ROW_H, y - GAP))
 		end
-		PlaceScale(look, list)
+		PlaceScale(look)
 	end
 
 	-- shown by alpha; while invisible it lets the mouse through (else a right-click there would
@@ -855,7 +827,7 @@ function lib.InstallDotWatch(ns, list, opts)
 			function() return LOOK_NAME[ns.db.dotLook] or "Bars" end,
 			function(v) ns.db.dotLook = LOOK_KEY[v] or "bars"; Update() end,
 			function() return ns.db.dotLook == "bars" and "one bar per debuff"
-				or "one strip from now to 30 s; each icon slides toward now" end)) + 2)
+				or "one strip from now to your longest DoT; each icon slides toward now" end)) + 2)
 		p:Add(select(2, UI.Slider(p, p.y, "Pulse in the last", "dotPulse", 0, 10, 1, " s")) + 6)
 		for _, slot in ipairs(slots) do
 			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dot_" .. slot.key, slot.label,
