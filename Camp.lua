@@ -13,6 +13,7 @@ lib.CAMP_SPELL = 1229741
 
 -- one entry per bonus: the basic feature and the upgrades that replace it (same bonus). id: the
 -- recipe spell, whose name is the feature's name in the client's language (English as fallback).
+-- what: short, it shares a half-width switch label with the name (93)
 lib.CAMP_FEATURES = {
 	{ key = "tent", label = "Camp Tent", what = "rested XP", names = { { 1229432, "Camp Tent" }, { 1263031, "Tanning Rack" }, { 1263079, "Sewing Machine" } } },
 	{ key = "chair", label = "Camp Chair", what = "crit", names = { { 1229517, "Camp Chair" }, { 1262985, "Field Guide" }, { 1262982, "Trapper's Workbench" } } },
@@ -22,7 +23,7 @@ lib.CAMP_FEATURES = {
 	{ key = "mana", label = "Mana Well", what = "mana per 5 s", names = { { 1230564, "Mana Well" }, { 1263005, "Fermenter" }, { 1263078, "Alchemy Laboratory" } } },
 	{ key = "sharpening", label = "Sharpening Wheel", what = "Strength", names = { { 1230171, "Sharpening Wheel" }, { 1263041, "Anvil" }, { 1263073, "Master Forge" } } },
 	{ key = "lodestone", label = "Lodestone", what = "attack power", names = { { 1230161, "Lodestone" }, { 1262975, "Rock Garden" }, { 1263071, "Molten Foundry" } } },
-	{ key = "lute", label = "Enchanted Lute", what = "armor, stats, resistances", names = { { 1230643, "Enchanted Lute" }, { 1263056, "Arcane Salvager" }, { 1263082, "Arcane Forge" } } },
+	{ key = "lute", label = "Enchanted Lute", what = "armor, stats, resists", names = { { 1230643, "Enchanted Lute" }, { 1263056, "Arcane Salvager" }, { 1263082, "Arcane Forge" } } },
 	{ key = "banner", label = "Faction Banner", what = "Spirit", names = { { 1229504, "Faction Banner" }, { 1263425, "Faction Banner" }, { 1263032, "Spinning Wheel" }, { 1263080, "Loom" } } },
 }
 

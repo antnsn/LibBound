@@ -223,17 +223,24 @@ function lib.InstallReactiveWatch(ns, list)
 		if w.art then ns.defaults[w.key .. "ReactArt"] = true end
 	end
 
+	-- per watch: its switch with the explanation, then "Painted" and "Sound" side by side; what
+	-- those two do is said once, below them all (93: three warrior abilities ran past the page's bottom)
 	function ns.ReactiveOptions(p, UI)
+		if #watches == 0 then return end
+		local half = math.floor(UI.CONTENT_W / 2)
+		local art = false
 		for _, w in ipairs(watches) do
 			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "React", "Show " .. w.name,
-				w.explain or "", function() M:Update() end)) + 6)
+				w.explain or "", function() M:Update() end)) + 2)
+			local x = 0
 			if w.art then
-				p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "ReactArt", "Painted " .. w.name,
-					w.art.explain or "Painted art instead of the game's icon. Untick for the plain icon.",
-					function() M:Update() end)) + 6)
+				art = true
+				UI.DBToggle(p, 0, p.y, half, w.key .. "ReactArt", "Painted " .. w.name, nil, function() M:Update() end)
+				x = half
 			end
-			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, w.key .. "ReactSound", "Sound when " .. w.name .. " is ready",
-				"A warning sound each time it lights up (not while only the power is short).")) + 6)
+			p:Add(select(2, UI.DBToggle(p, x, p.y, UI.CONTENT_W - x, w.key .. "ReactSound", "Sound when " .. w.name .. " is ready")) + 8)
 		end
+		p:Add(UI.Note(p, p.y, (art and "Painted: art instead of the game's icon. " or "")
+			.. "Sound: a warning each time it lights up (not while only the power is short).") + 6)
 	end
 end

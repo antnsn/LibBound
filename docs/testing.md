@@ -130,6 +130,19 @@ tools/sync-libbound.sh && wowbench test .
 
 Do the same in every other Bound addon: Lightbound, Chronobound, Stormbound, Packbound, Spiritbound, Felbound, Ragebound and Shadowbound. A new LibBound feature gets its scenario in at least one addon, usually the one that needs it first.
 
+### Layout: tests/layout.lua
+
+The stand-in client records every `SetPoint`, size and text but has no layout engine: `GetBottom` and `GetRight` are fixed numbers and a string is 6 px a letter. `tests/layout.lua` (since 93; `tools/sync-libbound.sh` copies it to `Libs/LibBound/tests/`, release zips leave `tests` out) works the rects out from the recorded anchors and teaches the stub's font strings an estimated size: a width per letter in em (narrow, normal, capital, wide) and wrapping at their width unless `SetWordWrap(false)`. Load it after `wb.login()` and before the frames you measure are built (`wb.reload()` after loading it rebuilds them):
+
+```lua
+local L = dofile(wb.dir .. "/Libs/LibBound/tests/layout.lua")
+L.CheckPages(wb.ns)          -- every options page: one check each, the heights in the log
+local probs = L.Problems(frame, { frames = blocks, truncates = { [nameText] = true } })
+local l, r, t, b = L.Rect(region, frame) -- relative to frame's top left, y up
+```
+
+`L.Problems` reports anything shown that sits outside the root, two shown texts on top of each other, a text cut or wrapped past its box (unless listed in `truncates`) and two of `frames` overlapping. `L.CheckPages` also wants a switch's label on one line, the page's controls apart, and measures again for every skin and power-bar look (their notes change). Every addon has `tests/layout.scenario.lua` with every DoT known. These are estimates: in game, a dev copy's options window still measures the real thing ("layout: page ... runs N px past its bottom").
+
 ## tools/sync-libbound.sh
 
 In every addon. Copies `../LibBound` into `Libs/LibBound`, so the addon runs in game and in wowbench while LibBound is developed next to it:
@@ -141,7 +154,7 @@ In every addon. Copies `../LibBound` into `Libs/LibBound`, so the addon runs in 
 # wowbench pack ([[pack.embed]] in wowbench.toml).
 ```
 
-It copies `LibBound.xml`, `LICENSE`, every `*.lua` file (a new LibBound file needs no change here) and the three minimap libraries. Run it after every LibBound change, then `/reload` in game.
+It copies `LibBound.xml`, `LICENSE`, every `*.lua` file (a new LibBound file needs no change here), the three minimap libraries and (since 93) `tests/layout.lua` for the layout checks. Run it after every LibBound change, then `/reload` in game.
 
 `Libs/LibBound/` is in the addon's `.gitignore`. Release zips embed LibBound through `wowbench.toml`:
 

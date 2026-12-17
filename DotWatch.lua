@@ -10,15 +10,21 @@
 --       name = "Corruption", icon = 136118, -- icon optional: else the spell's, once the spellbook finds it (82)
 --       ids = { 172, 6222, ... },  -- every rank's spell ID (the aura's ID); known ranks are also found
 --                                  -- by name in the spellbook
---       duration = 18,             -- seconds, or { [id] = seconds } per rank (timelines, the pulse)
+--       duration = 18,             -- seconds, or { [id] = seconds } per rank (the pulse)
 --       color = { 0.6, 0.3, 0.9 }, -- optional: the bar's colour (85); else the class colour
 --       castIDs = { ... },         -- optional: casts that put it on (default: ids)
---       talent = 18265,            -- optional: shown only when this spell is known
+--       talent = 18265,            -- optional: shown only when this spell is known (IsPlayerSpell),
+--                                  -- or (93) when the entry's name is found in the spellbook
 --       default = false,           -- optional: its switch starts off
 --       group = "curse", groupName = "Curses", -- optional: one at a time; entries sharing a group share
 --                                  -- one slot (settings dot_<group>), named by the last one you cast
 --     }, ... }, { default = false }) -- opts.default = false: the whole feature starts off (Lightbound)
--- Settings: dots (on), dotLook ("bars" | "timelineH" | "timelineV"), dotPulse (3 s, 0 = off), dotPoint.
+-- Settings: dots (on), dotPulse (3 s, 0 = off), dotPoint,
+-- dotOthers + dotOthersPoint (a frame with every mob you DoT, 92; your target in it, framed, 93),
+-- dotMinimizable (93, off: a right-click on either
+-- frame does nothing; on: it minimizes into the dock). An entry found by name in the spellbook is
+-- known (93); a debuff you don't know has no slot and no switch on the options page. One look:
+-- a bar per debuff (the timelines of 86-91 went in 93; a saved dotLook is ignored).
 -- One movable frame <Addon>Dots, shown in combat with a hostile living target (a hidden answer counts
 -- as yes), and while frames are unlocked. In combat it shows and hides by alpha: the game's
 -- containers inside it may hold hidden values. A debuff you haven't put on shows as a dim slot.
@@ -26,12 +32,7 @@
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end
 
-local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2 -- ICON: the look's icon size, set by Layout (87)
-local BAR_ICON, TL_ICON = 18, 24 -- bars keep 18; timeline icons are bigger (87)
-local STRIP, SCALE = 200, 30 -- timeline: length in px for SCALE seconds; SCALE: set by Layout (89)
-local MAX_SCALE = 60 -- the longest the timeline stretches to; a longer debuff runs past its end
-local RECENT = 300 -- seconds a cast counts toward the timeline's length (90)
-local LANE, TRAIL = 30, 3 -- timeline (88): each debuff its own lane; the comet's tail behind the icon
+local ICON, ROW_H, BAR_W, GAP = 18, 18, 150, 2
 local BAR_TEX = "Interface\\Buttons\\WHITE8x8" -- flat (85): the stock bar texture looked dated
 local TIME_W = 30 -- bars: room at the right end for the seconds; the name stops before it (85)
 
@@ -63,20 +64,6 @@ local function TimeFormatter()
 		if WS and f.SetStripIntervalWhitespace then pcall(f.SetStripIntervalWhitespace, f, WS.Strip) end
 		return f
 	end
-end
-
--- a two-colour fade on a texture (Card.lua's way: SetGradient, else the old SetGradientAlpha)
-local function Fade(tex, vertical, r, g, b, a0, a1)
-	local o = vertical and "VERTICAL" or "HORIZONTAL"
-	tex:SetVertexColor(1, 1, 1, 1)
-	if CreateColor and pcall(tex.SetGradient, tex, o, CreateColor(r, g, b, a0), CreateColor(r, g, b, a1)) then return true end
-	return pcall(tex.SetGradientAlpha, tex, o, r, g, b, a0, r, g, b, a1)
-end
-
--- the comet's tail (88): clear at now (the fill's start), the debuff's colour at the icon
-local function Tail(tex, slot, vertical)
-	local r, g, b = slot.r or 0.6, slot.g or 0.45, slot.b or 0.9
-	if not Fade(tex, vertical, r, g, b, 0, 0.95) then tex:SetVertexColor(r, g, b, 0.6) end
 end
 
 -- a bar colour that reads under white text: a priest's class colour is white (85)
@@ -111,20 +98,24 @@ function lib.InstallDotWatch(ns, list, opts)
 	end
 	local W = { slots = slots, entries = list }
 	ns.dotWatch = W
-	local O = { mobs = {}, order = {}, blocks = {} } -- your other mobs (92): filled further down
+	local O = { mobs = {}, order = {}, blocks = {}, log = {} } -- your other mobs (92): filled further down
 	W.others = O
 
 	ns.defaults.dots = opts.default ~= false
-	ns.defaults.dotLook = "bars"
 	ns.defaults.dotPulse = 3
 	ns.defaults.dotPoint = { "CENTER", "UIParent", "CENTER", 0, -180 }
 	ns.defaults.dotOthers = opts.default ~= false
 	ns.defaults.dotOthersPoint = { "CENTER", "UIParent", "CENTER", 240, -180 }
+	ns.defaults.dotMinimizable = false -- 93: a right-click on them minimizes only when this is on
 	for _, slot in ipairs(slots) do ns.defaults["dot_" .. slot.key] = slot.default ~= false end
 
 	local frame
+	-- both frames ask this before a right-click minimizes them (Card.lua, 93)
+	local function CanMinimize() return ns.db ~= nil and ns.db.dotMinimizable == true end
 
 	local function KnownMember(slot, e)
+		-- found by name in your spellbook (93): known, whatever IsPlayerSpell says of Classic IDs
+		if e.inBook then return true end
 		if e.talent then
 			local k = Safe(IsPlayerSpell, e.talent)
 			if not (ns.IsSecret(k) or k) then return false end
@@ -145,8 +136,7 @@ function lib.InstallDotWatch(ns, list, opts)
 
 	-- seconds the shown member lasts: per rank, the highest known rank's value
 	local function Duration(e)
-		-- what the game said the debuff lasts, when it could be read (Forever's differ from Classic's;
-		-- the timeline's icons sit wrong on its scale otherwise) (87)
+		-- what the game said the debuff lasts, when it could be read (Forever's differ from Classic's) (87)
 		local learned = ns.db and ns.db.dotDur and ns.db.dotDur[e.name]
 		if type(learned) == "number" and learned > 0 then return learned end
 		local d = e.duration
@@ -175,7 +165,6 @@ function lib.InstallDotWatch(ns, list, opts)
 		if slot.iconTex then slot.iconTex:SetTexture(slot.icon or 134400) end
 		-- inside the game's button: a refusal waits for the next look
 		if slot.mover and not slot.iconBound then pcall(slot.mover.SetTexture, slot.mover, slot.icon or 134400) end -- else the game sets it
-		if slot.marker then pcall(slot.marker.SetTexture, slot.marker, slot.icon or 134400) end
 		return first ~= nil
 	end
 
@@ -199,98 +188,32 @@ function lib.InstallDotWatch(ns, list, opts)
 		return true
 	end
 
-	local SetUp, PlaceBar, CastOnTarget, RetryOff, PlaceScale
+	local SetUp, PlaceBar, CastOnTarget, RetryOff
 
-	-- the game shows or hides the aura's button, and with it our bar, icon, seconds and marker: they
-	-- live inside it (the client drives only what the button owns, and in combat it refuses every call
-	-- from us into that subtree, since 84). Lua only notes it, for the pulse and the parked icon.
+	-- the game shows or hides the aura's button, and with it our bar, icon and seconds: they live
+	-- inside it (the client drives only what the button owns, and in combat it refuses every call
+	-- from us into that subtree, since 84). Lua only notes it, for the pulse.
 	function SetUp(slot, up)
 		slot.up = up
-		if slot.parked then slot.parked:SetAlpha(up and 0 or 1) end
 	end
 
-	-- where the button goes for the look, and its bar with it. Out of combat only (a refusal is
-	-- caught by the caller). Bars: the button over the row's icon, the bar along the lane. Timelines:
-	-- the button at "now" on the strip; the bar runs out from there, its length duration / SCALE of
-	-- the strip, so the end of the fill the game drains sits at the time left and the icon rides it.
-	-- A clip of the strip's length inside the button cuts a longer one; a marker sits past its end.
-	function PlaceBar(slot, i)
+	-- the button over the row's icon, the bar along the row. Out of combat only (a refusal is caught
+	-- by the caller). The clip spans icon and bar: the icon (a texture of the bar) sits on the button
+	function PlaceBar(slot)
 		local sb, ab, clip = slot.bar, slot.button, slot.clip
 		if not sb then return end
-		local look = ns.db and ns.db.dotLook or "bars"
 		local tex = sb:GetStatusBarTexture()
 		ab:ClearAllPoints(); clip:ClearAllPoints(); sb:ClearAllPoints()
 		slot.timeText:ClearAllPoints()
 		slot.flash:ClearAllPoints()
-		if look == "bars" then
-			ab:SetAllPoints(slot.iconTex)
-			-- the clip spans icon and lane: the icon (a texture of the bar) sits on the button
-			clip:SetPoint("LEFT", ab, "LEFT"); clip:SetSize(ICON + GAP + BAR_W, ICON)
-			sb:SetOrientation("HORIZONTAL")
-			sb:SetPoint("LEFT", clip, "LEFT", ICON + GAP, 0); sb:SetSize(BAR_W, ICON)
-			-- an even fade clears a timeline's tail (88)
-			if tex and not Fade(tex, false, slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9, 0.9) then
-				tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9)
-			end
-			slot.mover:ClearAllPoints(); slot.mover:SetAllPoints(ab); slot.mover:Show()
-			if _G.GameFontHighlightSmallOutline then slot.timeText:SetFontObject(_G.GameFontHighlightSmallOutline) end
-			slot.marker:Hide()
-			slot.timeText:SetPoint("RIGHT", clip, "RIGHT", -4, 0)
-			slot.flash:SetAllPoints(slot.row)
-			return
-		end
-		local strip, vertical = W.strip, look == "timelineV"
-		local len = STRIP * slot.duration / SCALE
-		local lane = (i - 0.5) * LANE -- the centre of this debuff's own lane, from the strip's top / left (88)
-		local zone = ICON + STRIP * (ns.db.dotPulse or 0) / SCALE -- the pulse lights the last seconds' stretch
-		ab:SetSize(ICON, ICON)
-		-- the fill the game drains is a comet's tail (88): its colour strong at the icon, gone at now
-		if tex then Tail(tex, slot, vertical) end
-		slot.mover:ClearAllPoints(); slot.marker:ClearAllPoints()
-		if vertical then
-			ab:SetPoint("BOTTOM", strip, "BOTTOMLEFT", lane, 0)
-			clip:SetPoint("BOTTOM", ab, "BOTTOM"); clip:SetSize(ICON, STRIP + ICON)
-			sb:SetOrientation("VERTICAL")
-			sb:SetPoint("BOTTOM", clip, "BOTTOM", 0, ICON / 2); sb:SetSize(TRAIL, len)
-			slot.mover:SetPoint("CENTER", tex, "TOP")
-			slot.marker:SetPoint("BOTTOM", clip, "TOP", 0, 3)
-			slot.flash:SetPoint("BOTTOM", strip, "BOTTOMLEFT", lane, 0); slot.flash:SetSize(LANE - 2, zone)
-		else
-			ab:SetPoint("LEFT", strip, "TOPLEFT", 0, -lane)
-			clip:SetPoint("LEFT", ab, "LEFT"); clip:SetSize(STRIP + ICON, ICON)
-			sb:SetOrientation("HORIZONTAL")
-			sb:SetPoint("LEFT", clip, "LEFT", ICON / 2, 0); sb:SetSize(len, TRAIL)
-			slot.mover:SetPoint("CENTER", tex, "RIGHT")
-			slot.marker:SetPoint("LEFT", clip, "RIGHT", 3, 0)
-			slot.flash:SetPoint("LEFT", strip, "TOPLEFT", 0, -lane); slot.flash:SetSize(zone, LANE - 2)
-		end
-		slot.mover:SetSize(ICON, ICON); slot.marker:SetSize(ICON - 4, ICON - 4); slot.mover:Show()
-		if _G.GameFontHighlightOutline then slot.timeText:SetFontObject(_G.GameFontHighlightOutline) end -- bigger on the bigger icon
-		slot.marker:SetShown(slot.duration > SCALE)
-		slot.timeText:SetPoint("CENTER", slot.mover, "CENTER") -- on the icon: inside the clip's height
-	end
-
-	-- timelines: a debuff missing on the target is a dim icon parked just before "now", outside the
-	-- strip. It needs no button from the game, which may come only when the debuff first does.
-	local function PlaceParked(slot, i)
-		local look = ns.db.dotLook or "bars"
-		-- only while placing the frame (87): the game's show/hide never reached us, so they stayed dim under live icons
-		if look == "bars" or not i or not ns.unlocked then
-			if slot.parked then slot.parked:Hide() end
-			return
-		end
-		if not slot.parked then
-			slot.parked = frame:CreateTexture(nil, "ARTWORK")
-			slot.parked:SetSize(ICON - 4, ICON - 4); slot.parked:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-			slot.parked:SetDesaturated(true); slot.parked:SetVertexColor(0.6, 0.6, 0.6)
-		end
-		local strip = W.strip
-		slot.parked:SetTexture(slot.icon or 134400); slot.parked:SetSize(ICON - 4, ICON - 4)
-		slot.parked:ClearAllPoints()
-		if look == "timelineV" then slot.parked:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", (i - 1) * (ICON - 3), -3)
-		else slot.parked:SetPoint("TOPRIGHT", strip, "TOPLEFT", -3, -(i - 1) * (ICON - 3)) end
-		slot.parked:SetAlpha(slot.up and 0 or 1)
-		slot.parked:Show()
+		ab:SetAllPoints(slot.iconTex)
+		clip:SetPoint("LEFT", ab, "LEFT"); clip:SetSize(ICON + GAP + BAR_W, ICON)
+		sb:SetOrientation("HORIZONTAL")
+		sb:SetPoint("LEFT", clip, "LEFT", ICON + GAP, 0); sb:SetSize(BAR_W, ICON)
+		if tex then tex:SetVertexColor(slot.r or 0.6, slot.g or 0.45, slot.b or 0.9, 0.9) end
+		slot.mover:ClearAllPoints(); slot.mover:SetAllPoints(ab); slot.mover:Show()
+		slot.timeText:SetPoint("RIGHT", clip, "RIGHT", -4, 0)
+		slot.flash:SetAllPoints(slot.row)
 	end
 
 	-- the game hands over the aura button (now or when the debuff first comes). Everything it shows
@@ -326,12 +249,8 @@ function lib.InstallDotWatch(ns, list, opts)
 		local okI, errI = false, nil
 		if ab.SetIcon then okI, errI = pcall(ab.SetIcon, ab, mover) end
 		if not okI and errI then slot.iconErr = tostring(errI) end
-		local marker = ab:CreateTexture(nil, "OVERLAY")
-		marker:SetSize(ICON - 4, ICON - 4); marker:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-		marker:SetTexture(slot.icon or 134400)
 		ab:SetDurationBar(sb, { direction = Enum.StatusBarTimerDirection.RemainingTime })
 		-- the seconds, written by the game; a refused binding leaves the bar without a number
-		-- in the clip, so a debuff past the strip's end shows no stray number
 		local textHost = CreateFrame("Frame", nil, clip)
 		textHost:SetAllPoints(clip); textHost:SetFrameLevel(sb:GetFrameLevel() + 3)
 		local fs = textHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmallOutline")
@@ -341,9 +260,9 @@ function lib.InstallDotWatch(ns, list, opts)
 		if not okT then fs:Hide(); slot.timeErr = tostring(errT) end
 		slot.timeText, slot.timeBound = fs, okT and true or false
 		slot.bar, slot.button, slot.mover, slot.watch = sb, ab, mover, watch
-		slot.clip, slot.marker, slot.iconBound = clip, marker, okI and true or false
+		slot.clip, slot.iconBound = clip, okI and true or false
 		slot.bound = true
-		PlaceBar(slot, slot.index or 1)
+		PlaceBar(slot)
 		local vis = Safe(ab.IsVisible, ab)
 		SetUp(slot, not ns.IsSecret(vis) and vis and true or false)
 	end
@@ -407,7 +326,7 @@ function lib.InstallDotWatch(ns, list, opts)
 		text:SetPoint("LEFT", 4, 0); text:SetPoint("RIGHT", -TIME_W, 0)
 		text:SetJustifyH("LEFT"); text:SetWordWrap(false); text:SetText(slot.name)
 		slot.text, slot.over = text, over
-		-- the pulse near the end: a flash over the row (bars) or around the icon (timelines)
+		-- the pulse near the end: a flash over the row
 		local flash = CreateFrame("Frame", nil, frame)
 		flash:SetFrameLevel(row:GetFrameLevel() + 12)
 		local ft = flash:CreateTexture(nil, "OVERLAY")
@@ -435,27 +354,6 @@ function lib.InstallDotWatch(ns, list, opts)
 		frame:SetFrameStrata("LOW")
 		frame:SetAlpha(0)
 		W.frame = frame
-		local strip = CreateFrame("Frame", nil, frame)
-		strip:SetClipsChildren(true)
-		local sbg = strip:CreateTexture(nil, "BACKGROUND")
-		sbg:SetAllPoints(strip); sbg:SetTexture(BAR_TEX)
-		W.strip, W.scalePx = strip, STRIP
-		-- the scale (89): a quiet ruler on one side (a notch every 5 s, three labels), a faint
-		-- ground from now to the far end, a sharp line at now. Ours, outside the game's buttons
-		local deco = { bg = sbg, ticks = {}, labels = {} }
-		for s = 5, MAX_SCALE, 5 do
-			local t = strip:CreateTexture(nil, "BORDER")
-			deco.ticks[#deco.ticks + 1] = { tex = t, s = s }
-		end
-		deco.axis = strip:CreateTexture(nil, "BORDER")
-		deco.axis:SetColorTexture(1, 1, 1, 0.3)
-		deco.now = strip:CreateTexture(nil, "ARTWORK", nil, 1)
-		deco.now:SetColorTexture(1, 0.85, 0.35, 0.95)
-		for k = 1, 3 do
-			local fs = frame:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-			fs:SetAlpha(0.75); deco.labels[k] = fs
-		end
-		W.deco = deco
 		local native = true
 		for _, slot in ipairs(slots) do
 			local c = slot.colour
@@ -468,135 +366,29 @@ function lib.InstallDotWatch(ns, list, opts)
 		end
 		W.native = native
 		ns.dotWatchNative = native
+		frame.canMinimize = CanMinimize
 		ns.MakeMovable(frame, "dotPoint")
 		frame.fadeOnly = true -- holds the game's containers: minimizing fades it in combat, never Hide (Card.lua)
 		ns.ApplyPoint(frame, "dotPoint")
 	end
 
-	-- the timeline's scale: "now" sits ICON / 2 in from the strip's start (where the game's bar
-	-- begins), t seconds STRIP * t / SCALE further on. SCALE fits the longest debuff shown (89).
-	-- Labels outside the strip (it clips). Corner anchors only: "LEFT" is a side's middle (86)
-	function PlaceScale(look)
-		local d, strip = W.deco, W.strip
-		if not d then return end
-		local on, vertical = look ~= "bars", look == "timelineV"
-		local function At(s) return ICON / 2 + STRIP * s / SCALE end
-		local far = At(SCALE) + ICON / 2
-		-- the ground: from now to the far end, fading out
-		d.bg:ClearAllPoints(); d.bg:SetShown(on)
-		if vertical then
-			d.bg:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", 0, At(0)); d.bg:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, far)
-		else
-			d.bg:SetPoint("TOPLEFT", strip, "TOPLEFT", At(0), 0); d.bg:SetPoint("BOTTOMRIGHT", strip, "BOTTOMLEFT", far, 0)
-		end
-		if not Fade(d.bg, vertical, 0, 0, 0, 0.45, 0.05) then d.bg:SetVertexColor(0, 0, 0, 0.3) end
-		-- now
-		d.now:ClearAllPoints(); d.now:SetShown(on)
-		if vertical then
-			d.now:SetPoint("LEFT", strip, "BOTTOMLEFT", 0, At(0)); d.now:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(0)); d.now:SetHeight(2)
-		else
-			d.now:SetPoint("TOP", strip, "TOPLEFT", At(0), 0); d.now:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(0), 0); d.now:SetWidth(2)
-		end
-		-- the ruler: on the right (up) or along the bottom (across)
-		d.axis:ClearAllPoints(); d.axis:SetShown(on)
-		if vertical then
-			d.axis:SetPoint("BOTTOMRIGHT", strip, "BOTTOMRIGHT", 0, At(0)); d.axis:SetPoint("TOPRIGHT", strip, "BOTTOMRIGHT", 0, At(SCALE)); d.axis:SetWidth(1)
-		else
-			d.axis:SetPoint("BOTTOMLEFT", strip, "BOTTOMLEFT", At(0), 0); d.axis:SetPoint("BOTTOMRIGHT", strip, "BOTTOMLEFT", At(SCALE), 0); d.axis:SetHeight(1)
-		end
-		local step = SCALE > 30 and 10 or 5
-		for _, t in ipairs(d.ticks) do
-			local tex, show = t.tex, on and t.s <= SCALE and t.s % step == 0
-			tex:ClearAllPoints(); tex:SetShown(show and true or false)
-			if show then
-				local major = t.s % (step * 2) == 0 or t.s == SCALE
-				tex:SetColorTexture(1, 1, 1, major and 0.5 or 0.25)
-				if vertical then tex:SetPoint("RIGHT", strip, "BOTTOMRIGHT", 0, At(t.s)); tex:SetSize(major and 5 or 3, 1)
-				else tex:SetPoint("BOTTOM", strip, "BOTTOMLEFT", At(t.s), 0); tex:SetSize(1, major and 5 or 3) end
-			end
-		end
-		local marks = { 0, math.floor(SCALE / 2 + 0.5), SCALE }
-		for k, fs in ipairs(d.labels) do
-			fs:ClearAllPoints(); fs:SetShown(on); fs:SetText(tostring(marks[k]))
-			if vertical then fs:SetPoint("LEFT", strip, "BOTTOMRIGHT", 3, At(marks[k]))
-			else fs:SetPoint("TOP", strip, "BOTTOMLEFT", At(marks[k]), -2) end
-		end
-	end
-
-	-- out of combat: rows for the bars; for a timeline the rows stay (their containers live in them)
-	-- but turn invisible, and the strip shows
+	-- out of combat: a row per debuff shown
 	local function Layout()
-		local look = ns.db.dotLook or "bars"
-		local bars = look == "bars"
-		ICON = bars and BAR_ICON or TL_ICON
 		local list = ns.DotSlots()
-		-- the timeline fits what you use (91): the debuffs cast in the last 5 minutes; nothing lately,
-		-- the ones up to 30 s, so a long one you don't use (a 60 s Vampiric Embrace) doesn't stretch
-		-- it. Steps of 5 s, 10 to 60. Set out of combat only (the game's buttons are locked in it)
-		local now, longest, recent = GetTime(), 0, false
-		for _, slot in ipairs(list) do
-			if slot.castAt and now - slot.castAt < RECENT then recent = true; longest = math.max(longest, slot.duration or 0) end
-		end
-		if not recent then
-			for _, slot in ipairs(list) do
-				if (slot.duration or 0) <= 30 then longest = math.max(longest, slot.duration or 0) end
-			end
-		end
-		if longest == 0 then for _, slot in ipairs(list) do longest = math.max(longest, slot.duration or 0) end end
-		SCALE = math.min(MAX_SCALE, math.max(10, math.ceil(longest / 5) * 5))
-		W.scaleSec = SCALE
 		local shown = {}
 		for i, slot in ipairs(list) do shown[slot] = i end
 		local y = 0
 		for _, slot in ipairs(slots) do
 			slot.row:SetShown(shown[slot] and true or false)
-			-- timelines: the row's own look goes, the row stays (it holds the game's button)
-			slot.bg:SetShown(bars); slot.iconTex:SetShown(bars); slot.over:SetShown(bars)
 			slot.index = shown[slot]
 			if shown[slot] then
 				slot.row:ClearAllPoints()
 				slot.row:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -y)
 				y = y + ROW_H + GAP
-				pcall(PlaceBar, slot, shown[slot])
-				PlaceParked(slot, shown[slot])
-			else
-				PlaceParked(slot, nil)
+				pcall(PlaceBar, slot)
 			end
 		end
-		-- unlocked: sample icons spread along the strip, so the timeline can be placed
-		for _, slot in ipairs(slots) do
-			local i = shown[slot]
-			if i and not bars then
-				if not slot.sampleIcon then
-					slot.sampleIcon = W.strip:CreateTexture(nil, "ARTWORK")
-					slot.sampleIcon:SetSize(ICON, ICON); slot.sampleIcon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-				end
-				local at, lane = ICON / 2 + STRIP * i / (#list + 1), (i - 0.5) * LANE
-				slot.sampleIcon:SetTexture(slot.icon or 134400); slot.sampleIcon:SetSize(ICON, ICON)
-				slot.sampleIcon:ClearAllPoints()
-				if look == "timelineV" then slot.sampleIcon:SetPoint("CENTER", W.strip, "BOTTOMLEFT", lane, at)
-				else slot.sampleIcon:SetPoint("CENTER", W.strip, "TOPLEFT", at, -lane) end
-			end
-			if slot.sampleIcon then slot.sampleIcon:SetShown((i and not bars and ns.unlocked) and true or false) end
-		end
-		local strip = W.strip
-		strip:SetShown(not bars)
-		strip:ClearAllPoints()
-		if bars then strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT") end
-		local thick = math.max(1, #list) * LANE -- a lane per debuff (88)
-		local parked = math.max(1, #list) * (ICON - 3) -- room for the parked icons before "now"
-		if look == "timelineV" then
-			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", 0, ICON)
-			strip:SetSize(thick, STRIP + ICON)
-			frame:SetSize(math.max(thick + 18, parked), STRIP + ICON * 3) -- 18: the labels
-		elseif look == "timelineH" then
-			strip:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", ICON, 12) -- 12: the labels below
-			strip:SetSize(STRIP + ICON, thick)
-			frame:SetSize(STRIP + ICON * 3, math.max(thick, parked) + 12)
-		else
-			frame:SetSize(ICON + GAP + BAR_W, math.max(ROW_H, y - GAP))
-		end
-		PlaceScale(look)
+		frame:SetSize(ICON + GAP + BAR_W, math.max(ROW_H, y - GAP))
 	end
 
 	-- shown by alpha; while invisible it lets the mouse through (else a right-click there would
@@ -630,7 +422,7 @@ function lib.InstallDotWatch(ns, list, opts)
 			frame:Show()
 		end
 		for _, slot in ipairs(slots) do
-			slot.sample:SetShown((ns.unlocked and (ns.db.dotLook or "bars") == "bars") and true or false)
+			slot.sample:SetShown(ns.unlocked and true or false)
 		end
 		local show
 		if ns.unlocked then show = true
@@ -650,25 +442,114 @@ function lib.InstallDotWatch(ns, list, opts)
 		slot.iconTex:SetTexture(slot.icon or 134400)
 		-- inside the game's button: refused in combat; the next layout out of combat catches up
 		if slot.mover and not slot.iconBound then pcall(slot.mover.SetTexture, slot.mover, slot.icon or 134400) end -- else the game sets it
-		if slot.marker then pcall(slot.marker.SetTexture, slot.marker, slot.icon or 134400) end
-		if slot.parked then slot.parked:SetTexture(slot.icon or 134400) end
 		-- in combat the client may refuse changes to a bar it drains: keep going (since 83)
-		if slot.bar and slot.index then pcall(PlaceBar, slot, slot.index) end
+		if slot.bar and slot.index then pcall(PlaceBar, slot) end
 	end
 
-	-- your casts, per target (its GUID when readable, else one shared key): the pulse counts from them
-	local function TargetKey()
-		local g = Safe(UnitGUID, "target")
-		if ns.IsSecret(g) or g == nil then return "?" end -- secrecy first: comparing a secret errors
-		return g
+	-- Which mob a cast went to, and which is the target (93). A mob is keyed by its GUID when
+	-- readable; else by its nameplate: UnitIsUnit(unit, "nameplateN") still answers where Forever
+	-- hides the GUID (instances, and maybe open-world combat). A plate token passes to another mob
+	-- once its plate goes, so each appearance of a token gets a fresh key; a removed plate unlinks its
+	-- key and that mob's bars just run out. A mob keeps every key it was seen under (the GUID read at
+	-- the pull, its plate in the fight). With neither, the other-mobs frame can't follow it (before
+	-- 93 every such cast was "?" and dropped, silently: the frame never showed); the pulse still
+	-- counts from the cast ("target:<n>", a new n per target change). Names may be hidden: they are
+	-- only shown, never compared (id.label); id.name is a readable one. Secrecy is checked first.
+	local PLATES = {}
+	for i = 1, 40 do PLATES[i] = "nameplate" .. i end
+	local plateKey, plateSerial = {}, {}
+	local targetGen, tIdent, fIdent = 0, nil, nil
+	local function Readable(v)
+		if ns.IsSecret(v) or v == nil then return nil end
+		return v
 	end
+	local function PlateKey(token)
+		local k = plateKey[token]
+		if not k then
+			plateSerial[token] = (plateSerial[token] or 0) + 1
+			k = "plate:" .. token .. ":" .. plateSerial[token]
+			plateKey[token] = k
+		end
+		return k
+	end
+	local function FindPlate(unit)
+		for _, p in ipairs(PLATES) do
+			-- a hidden "exists" may still be a plate: UnitIsUnit's readable yes is enough
+			local ex = Safe(UnitExists, p)
+			if (ns.IsSecret(ex) or ex) and Readable((Safe(UnitIsUnit, unit, p))) then return p end
+		end
+	end
+	-- a unit's keys: { keys, strong (GUID or plate among them), how = "GUID" | "nameplate", name, label }
+	local function Ident(unit, isTarget)
+		local id = { keys = {} }
+		local g = Readable((Safe(UnitGUID, unit)))
+		if g then id.keys[#id.keys + 1] = g; id.how = "GUID" end
+		local p = FindPlate(unit)
+		if p then id.keys[#id.keys + 1] = PlateKey(p); id.how = id.how or "nameplate" end
+		id.strong = (g or p) and true or false
+		if isTarget then id.keys[#id.keys + 1] = "target:" .. targetGen end -- the pulse; and the same target, re-keyed
+		local n = Safe(UnitName, unit)
+		if ns.IsSecret(n) then id.label, id.hasLabel = n, true -- shown, never tested
+		elseif type(n) == "string" and n ~= "" then id.name, id.label, id.hasLabel = n, n, true end
+		return id
+	end
+	-- the target's and the focus's keys, kept until they, the nameplates or the combat state change
+	local function TargetIdent()
+		if tIdent then return tIdent end
+		local ex = Safe(UnitExists, "target")
+		if not ns.IsSecret(ex) and not ex then tIdent = { keys = {}, none = true }
+		else tIdent = Ident("target", true) end
+		if O.Link then O.Link(tIdent) end -- a mob it already is learns its new keys (a plate that came)
+		return tIdent
+	end
+	local function FocusIdent()
+		if fIdent then return fIdent end
+		local ex = Safe(UnitExists, "focus")
+		if not ns.IsSecret(ex) and not ex then fIdent = { keys = {}, none = true }
+		else fIdent = Ident("focus") end
+		if O.Link then O.Link(fIdent) end -- as the target: a mob it already is learns its new keys
+		return fIdent
+	end
+	local function TargetChanged() targetGen = targetGen + 1; tIdent = nil end
+	local function SharesKey(a, b)
+		for _, k in ipairs(a.keys) do
+			for _, k2 in ipairs(b.keys) do if k == k2 then return true end end
+		end
+		return false
+	end
+	-- why casts were kept or dropped, for /<slash> dots (93)
+	local function Note(text)
+		local log = O.log
+		log[#log + 1] = { at = GetTime(), text = text }
+		if #log > 8 then table.remove(log, 1) end
+	end
+	ns.DotNote = Note
 	-- where a cast was sent (UNIT_SPELLCAST_SENT names it): the target then, or another mob by name
 	-- (mouseover, focus). Kept per cast GUID until it lands.
-	local sent, sentName = {}, {}
-	local function SentKey(name)
-		if ns.IsSecret(name) or name == nil or name == "" then return TargetKey() end
-		-- the mob it went to, by GUID when readable: the mouseover or focus of that name, unless it
-		-- is the target. Same name as the target but another mob: can't be told apart, so no timer.
+	local sent = {}
+	-- the game hid where it went: most likely the target, so the pulse counts it there; but with a
+	-- mouseover or focus that is another mob, it may have gone to that one: the mobs frame leaves it out
+	local function Unresolved()
+		local tid = TargetIdent()
+		if tid.none then return tid end
+		for _, u in ipairs({ "mouseover", "focus" }) do
+			local ex = Safe(UnitExists, u)
+			if not ns.IsSecret(ex) and ex then
+				local same = Safe(UnitIsUnit, u, "target")
+				if ns.IsSecret(same) or not same then
+					local id = {}
+					for k, v in pairs(tid) do id[k] = v end
+					id.unsure = "the game hides where it went, and the " .. u .. " is another mob"
+					return id
+				end
+			end
+		end
+		return tid
+	end
+	local function SentIdent(name)
+		if ns.IsSecret(name) or name == nil or name == "" then return Unresolved() end
+		-- the mob it went to: the mouseover or focus of that name, unless it is the target. Same
+		-- name as the target but another mob: can't be told which got it, so no timer.
 		local cur = Safe(UnitName, "target")
 		local curKnown = not ns.IsSecret(cur)
 		local targetMatch = not curKnown or cur == name
@@ -676,58 +557,103 @@ function lib.InstallDotWatch(ns, list, opts)
 			local n = Safe(UnitName, u)
 			if not ns.IsSecret(n) and n == name then
 				local same = Safe(UnitIsUnit, u, "target")
-				if ns.IsSecret(same) then return "ambiguous" end
+				if ns.IsSecret(same) then return nil, "can't tell the " .. u .. " from the target" end
 				if not same then
-					if targetMatch then return "ambiguous" end -- the target has that name too
-					local g = Safe(UnitGUID, u)
-					if not ns.IsSecret(g) and g ~= nil then return g end
-					return "name:" .. name
+					if targetMatch then return nil, "the " .. u .. " has the target's name" end
+					local id = Ident(u)
+					id.name, id.label, id.hasLabel = name, name, true
+					if not id.strong then id.keys[#id.keys + 1] = "name:" .. name end -- the pulse, once it is the target
+					return id
 				end
 			end
 		end
-		if targetMatch then return TargetKey() end
-		return "name:" .. name
+		if targetMatch then
+			local tid = TargetIdent()
+			if tid.name or tid.none then return tid end -- (label may be hidden: never tested)
+			return { keys = tid.keys, strong = tid.strong, how = tid.how, name = name, label = name, hasLabel = true }
+		end
+		-- a mob by name that isn't the target, mouseover or focus (a /cast macro): the pulse only
+		return { keys = { "name:" .. name }, strong = false, name = name, label = name, hasLabel = true }
 	end
 	function ns.DotSent(castGUID, name)
 		if ns.IsSecret(castGUID) or castGUID == nil then return end
-		sent[castGUID] = SentKey(name)
-		sentName[castGUID] = (not ns.IsSecret(name) and name ~= "") and name or nil
+		local id, why = SentIdent(name)
+		sent[castGUID] = id or { drop = why }
 	end
+	local hinted -- the nameplate hint, once a session
 	function ns.DotCast(id, castGUID)
-		local key, name
+		local cast
 		if not ns.IsSecret(castGUID) and castGUID ~= nil then
-			key, name = sent[castGUID], sentName[castGUID]
-			sent[castGUID], sentName[castGUID] = nil, nil
+			cast = sent[castGUID]
+			sent[castGUID] = nil
 		end
 		local hit = castMap[id]
-		if not hit then return end
-		local slot = hit.slot
-		slot.casts = slot.casts or {}
+		if not hit then O.lastOther = id return end -- not one of the DoTs: the report names it
+		local slot, e = hit.slot, hit.entry
 		local now = GetTime()
+		slot.castID = id
 		-- per target: when, and which member (a group's members last differently long)
-		local here = TargetKey()
-		key = key or here
-		slot.casts[key] = { at = now, entry = hit.entry }
-		slot.castAt, slot.castID = now, id
-		if key == here and not name then
-			local n = Safe(UnitName, "target")
-			if not ns.IsSecret(n) then name = n end
+		slot.casts = slot.casts or {}
+		local tid = TargetIdent()
+		-- no record of where it was sent (a hidden cast GUID): as a hidden destination
+		cast = cast or Unresolved()
+		if cast.drop then Note(e.name .. ": dropped, " .. cast.drop) return end
+		if cast.none then Note(e.name .. ": dropped, no target") return end
+		local onTarget = cast == tid or SharesKey(cast, tid)
+		-- still the target, which the game now names better (its plate came while the spell flew)
+		if onTarget and not cast.strong and tid.strong then
+			local nowId = { keys = tid.keys, strong = true, how = tid.how, name = tid.name or cast.name, unsure = cast.unsure }
+			if tid.hasLabel then nowId.label, nowId.hasLabel = tid.label, true
+			elseif cast.hasLabel then nowId.label, nowId.hasLabel = cast.label, true end
+			cast = nowId
+		elseif onTarget and cast ~= tid then
+			-- the same mob seen two ways (its GUID when sent, its plate now): keep both keys, so the
+			-- record is found again by either
+			local keys, seen = {}, {}
+			for _, list in ipairs({ cast.keys, tid.keys }) do
+				for _, k in ipairs(list) do if not seen[k] then seen[k] = true; keys[#keys + 1] = k end end
+			end
+			local both = { keys = keys, strong = cast.strong or tid.strong, how = cast.how or tid.how, name = cast.name or tid.name, unsure = cast.unsure }
+			if cast.hasLabel then both.label, both.hasLabel = cast.label, true
+			elseif tid.hasLabel then both.label, both.hasLabel = tid.label, true end
+			cast = both
 		end
-		if O.Cast then O.Cast(key, slot, hit.entry, now, name) end
+		local rec = { at = now, entry = e }
+		for _, k in ipairs(cast.keys) do slot.casts[k] = rec end
+		if cast.unsure then
+			Note(("%s: not in the mobs frame, %s"):format(e.name, cast.unsure))
+		elseif cast.strong then
+			if O.Cast then O.Cast(cast, slot, e, now) end
+			Note(("%s on %s: kept, known by %s%s"):format(e.name, cast.name or "?", cast.how or "?",
+				onTarget and ", your target" or ""))
+		else
+			Note(("%s on %s: not in the mobs frame, the game hides which mob it is (no GUID, no nameplate)")
+				:format(e.name, cast.name or "?"))
+			if not hinted and ns.db.dotOthers then
+				hinted = true
+				ns.Print("the game hides which mob is which here: turn on enemy nameplates (V) to see your DoTs on every mob.")
+			end
+		end
 		-- only a cast on the current target changes what its slot shows (others wait for Retarget)
-		if key == here and slot.cast ~= hit.entry then Relabel(slot, hit.entry) end
+		if onTarget and slot.cast ~= e then Relabel(slot, e) end
 	end
 
-	-- your last cast of this slot on the current target (by GUID, or by name when it was sent at a
-	-- mouseover or focus before that mob became the target)
+	-- your last cast of this slot on the current target (by any of its keys, or by name when it was
+	-- sent at a mouseover or focus before that mob became the target)
 	function CastOnTarget(slot)
-		if not slot.casts then return nil end
-		local rec = slot.casts[TargetKey()]
-		if not rec then
-			local n = Safe(UnitName, "target")
-			if not ns.IsSecret(n) and n ~= nil then rec = slot.casts["name:" .. n] end
+		local tid = TargetIdent()
+		if tid.none then return nil end
+		-- the newest of what matches by key (the mob's record, a cast under one of the target's keys)
+		local best
+		local function Take(r) if r and (not best or r.at > best.at) then best = r end end
+		local mob = O.Find and O.Find(tid)
+		if mob then Take(mob.dots[slot.key]) end
+		if slot.casts then
+			for _, k in ipairs(tid.keys) do Take(slot.casts[k]) end
+			-- by name only when nothing names it better: another mob may share the name
+			if not best and tid.name then Take(slot.casts["name:" .. tid.name]) end
 		end
-		return rec
+		return best
 	end
 
 	local function Pulse(slot, now)
@@ -758,6 +684,9 @@ function lib.InstallDotWatch(ns, list, opts)
 		end
 		local n = Safe(SB.GetNumSpellBookSkillLines)
 		if type(n) ~= "number" then return end
+		for _, slot in ipairs(slots) do
+			for _, e in ipairs(slot.members) do e.inBook = nil end -- a talent unlearned: gone again
+		end
 		local bank = Enum and Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or 0
 		for line = 1, math.min(n, 20) do
 			local info = Safe(SB.GetSpellBookSkillLineInfo, line)
@@ -772,6 +701,10 @@ function lib.InstallDotWatch(ns, list, opts)
 						name = ns.Clean((Safe(C_Spell.GetSpellName, id)))
 					end
 					local hit = name and byName[name]
+					-- a spell you will learn later (FutureSpell) is listed too: not known yet
+					local kind = type(it) == "table" and ns.Clean(it.itemType)
+					local future = kind ~= nil and Enum and Enum.SpellBookItemType and kind == Enum.SpellBookItemType.FutureSpell
+					if hit and not future then hit.entry.inBook = true end
 					-- a spell with no icon in the list (Forever's own): the spell's (since 82)
 					if type(id) == "number" and hit and not hit.entry.icon and C_Spell and C_Spell.GetSpellTexture then
 						local tex = ns.Clean((Safe(C_Spell.GetSpellTexture, id)))
@@ -824,7 +757,7 @@ function lib.InstallDotWatch(ns, list, opts)
 	-- /<slash> dots: what each slot set up, for a bug report
 	function ns.DotReport()
 		if not W.built then ns.Print("DoT timers: not built yet (they wait for the end of the fight).") return end
-		ns.Print(("DoT timers: native %s, look %s, on %s"):format(tostring(W.native), tostring(ns.db.dotLook), tostring(ns.db.dots)))
+		ns.Print(("DoT timers: native %s, on %s"):format(tostring(W.native), tostring(ns.db.dots)))
 		for _, slot in ipairs(slots) do
 			local n = 0
 			for _ in pairs(slot.idSet) do n = n + 1 end
@@ -837,44 +770,76 @@ function lib.InstallDotWatch(ns, list, opts)
 				if slot[k] then ns.Print("  " .. k .. ": " .. slot[k]) end
 			end
 		end
+		-- the mobs frame (93): what the game lets us see of the target now, and the last casts
+		local g = Safe(UnitGUID, "target")
+		local nm = Safe(UnitName, "target")
+		local plate = FindPlate("target")
+		local function State(v) if ns.IsSecret(v) then return "hidden" elseif v == nil then return "none" end return "readable" end
+		local mobs = 0
+		for _, mob in ipairs(O.order) do if not mob.gone then mobs = mobs + 1 end end
+		ns.Print(("Mobs frame: on %s, %d mobs, can be minimized %s. Target: GUID %s, name %s, nameplate %s"):format(
+			tostring(ns.db.dotOthers), mobs, tostring(ns.db.dotMinimizable), State(g), State(nm), plate or "none"))
+		local now = GetTime()
+		if #O.log == 0 then ns.Print("  no DoT cast yet") end
+		if O.lastOther then ns.Print(("  your last other spell: %s (not one of the DoTs here)"):format(tostring(O.lastOther))) end
+		for _, l in ipairs(O.log) do ns.Print(("  %ds ago: %s"):format(math.floor(now - l.at + 0.5), l.text)) end
 	end
 
-	local LOOKS = { "Bars", "Timeline across", "Timeline up" }
-	local LOOK_KEY = { Bars = "bars", ["Timeline across"] = "timelineH", ["Timeline up"] = "timelineV" }
-	local LOOK_NAME = { bars = "Bars", timelineH = "Timeline across", timelineV = "Timeline up" }
+	local ROW = 30 -- a row of two debuff switches (93)
 	function ns.DotWatchOptions(p, UI)
 		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dots", "Show DoT timers",
 			"Your debuffs on your target with the time left, in combat. The game draws the timers, also in dungeons.",
 			function() Update() end)) + 6)
-		p:Add(select(2, UI.Cycle(p, p.y, "Look", LOOKS,
-			function() return LOOK_NAME[ns.db.dotLook] or "Bars" end,
-			function(v) ns.db.dotLook = LOOK_KEY[v] or "bars"; Update() end,
-			function() return ns.db.dotLook == "bars" and "one bar per debuff"
-				or "one strip from now to your longest DoT; each icon slides toward now" end)) + 2)
 		p:Add(select(2, UI.Slider(p, p.y, "Pulse in the last", "dotPulse", 0, 10, 1, " s")) + 6)
-		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dotOthers", "Show your other mobs",
-			"A frame of its own: every other mob you put a DoT on, with a timer per DoT counted from your cast. Outdoors (in dungeons the game hides which mob is which).",
+		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dotOthers", "Show every mob you DoT",
+			"A frame of its own: each mob with your DoTs, your target framed, a timer per DoT counted from your cast. In dungeons the game hides which mob is which: turn on enemy nameplates.",
 			function() O.Draw(GetTime()) end)) + 6)
+		p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dotMinimizable", "Can be minimized",
+			"A right-click on the DoT frame or the mobs frame puts it in the dock. Off: a right-click does nothing.",
+			function() if O.ApplyMinimizable then O.ApplyMinimizable() end end)) + 6)
+		-- a switch per debuff, two to a row (93); one whose spell you don't know (a talent, a racial,
+		-- not learned yet) has none. Placed again whenever the page shows: what you know changes
+		local half = math.floor(UI.CONTENT_W / 2)
+		local top, rows = p.y, {}
 		for _, slot in ipairs(slots) do
-			p:Add(select(2, UI.DBToggle(p, 0, p.y, UI.CONTENT_W, "dot_" .. slot.key, slot.label,
-				#slot.members > 1 and "One at a time: the slot shows the one you cast last." or "",
-				function() Update() end)) + 6)
+			local row = UI.DBToggle(p, 0, top, half, "dot_" .. slot.key, slot.label, nil, function() Update() end)
+			rows[#rows + 1] = { slot = slot, row = row }
 		end
+		local function Place()
+			local i = 0
+			for _, r in ipairs(rows) do
+				local show = r.slot.known ~= false
+				r.row:SetShown(show)
+				if show then
+					r.row:ClearAllPoints()
+					r.row:SetPoint("TOPLEFT", (i % 2) * half, top - math.floor(i / 2) * ROW)
+					i = i + 1
+				end
+			end
+		end
+		Place()
+		p:HookScript("OnShow", Place)
+		W.optionRows = rows -- for the tests
+		p:Add(math.ceil(#rows / 2) * ROW)
 	end
 
-	-- Your other mobs (92) -------------------------------------------------------------------
+	-- Your mobs (92; 93: every mob, the target marked) --------------------------------------
 	-- A frame of its own (<Addon>DotOthers, settings dotOthers, dotOthersPoint): a block per mob you
-	-- put a DoT on that isn't your target, a bar per DoT counting down from your cast (your own casts
-	-- are never hidden; the duration is the learned one). Outdoors only for now: a mob is known by
-	-- its GUID, which Forever hides in instances ("?" casts are not kept). Plain frames of ours, so
-	-- they update freely in combat. A mob goes when it dies (seen on target, mouseover, focus or a
-	-- nameplate), when its last timer runs out, and when the fight ends.
+	-- put a DoT on, your current target's framed and its name lit, a bar per DoT counting down from
+	-- your cast (your own casts are never hidden; the duration is the learned one). Next to a name:
+	-- its raid mark and "focus", when the game says. A mob is keyed as Ident says. Plain frames of
+	-- ours, so they update freely in combat. A mob goes when it is seen dead (target, mouseover,
+	-- focus or a nameplate), when its last timer runs out, and when the fight ends.
+	-- O.mobs: key -> mob; O.order: the mobs, oldest first. mob.label may be hidden: only shown.
 	local OB_W, OB_ICON, OB_ROW, OB_HEAD, OB_MAX = 180, 14, 15, 15, 6
+	local MARK = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_%d:12:12|t"
+	local LIT = { 1, 0.82, 0.2 } -- the target's frame and name
 	local oframe
 	local function OFrame()
 		if oframe then return oframe end
 		oframe = CreateFrame("Frame", ns.addonName .. "DotOthers", UIParent)
 		oframe:SetSize(OB_W, 40); oframe:SetFrameStrata("LOW")
+		oframe.canMinimize = CanMinimize
 		ns.MakeMovable(oframe, "dotOthersPoint")
 		ns.ApplyPoint(oframe, "dotOthersPoint")
 		oframe:Hide()
@@ -893,9 +858,23 @@ function lib.InstallDotWatch(ns, list, opts)
 		if b then return b end
 		b = CreateFrame("Frame", nil, OFrame())
 		b:SetWidth(OB_W)
-		local bg = b:CreateTexture(nil, "BACKGROUND"); bg:SetAllPoints(b); bg:SetColorTexture(0, 0, 0, 0.55)
+		b.bg = b:CreateTexture(nil, "BACKGROUND"); b.bg:SetAllPoints(b)
+		-- the target's frame: four thin edges
+		b.edges = {}
+		for k, pts in ipairs({ { "TOPLEFT", "TOPRIGHT" }, { "BOTTOMLEFT", "BOTTOMRIGHT" }, { "TOPLEFT", "BOTTOMLEFT" }, { "TOPRIGHT", "BOTTOMRIGHT" } }) do
+			local t = b:CreateTexture(nil, "BORDER")
+			t:SetPoint(pts[1]); t:SetPoint(pts[2])
+			if k <= 2 then t:SetHeight(1) else t:SetWidth(1) end
+			t:SetColorTexture(LIT[1], LIT[2], LIT[3], 0.9)
+			b.edges[k] = t
+		end
+		-- right of the name: "focus", then the raid mark (a fixed width: a hidden mark has no size to read)
+		b.focus = b:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		b.focus:SetPoint("TOPRIGHT", -4, -2); b.focus:SetText("focus")
+		b.mark = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		b.mark:SetSize(14, 12)
 		b.name = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		b.name:SetPoint("TOPLEFT", 4, -2); b.name:SetPoint("TOPRIGHT", -4, -2)
+		b.name:SetPoint("TOPLEFT", 4, -2); b.name:SetPoint("RIGHT", b.mark, "LEFT", -2, 0)
 		b.name:SetJustifyH("LEFT"); b.name:SetWordWrap(false)
 		b.rows = {}
 		O.blocks[i] = b
@@ -924,9 +903,19 @@ function lib.InstallDotWatch(ns, list, opts)
 		if left < 10 then return ("%.1f"):format(left) end
 		return tostring(math.ceil(left))
 	end
-	-- one block: its name and its timers, soonest to run out first
-	local function OFill(b, name, dots, now)
-		b.name:SetText(name or "?")
+	-- one block: the mob's name (marked when it is the target), its mark, its timers, soonest first
+	local function OFill(b, mob, dots, now, isTarget, isFocus)
+		if mob.hasLabel then b.name:SetText(mob.label) else b.name:SetText("?") end -- a hidden name is only shown
+		if isTarget then b.name:SetTextColor(LIT[1], LIT[2], LIT[3]) else b.name:SetTextColor(0.85, 0.85, 0.85) end
+		b.bg:SetColorTexture(isTarget and 0.12 or 0, isTarget and 0.1 or 0, 0, isTarget and 0.7 or 0.55)
+		for _, t in ipairs(b.edges) do t:SetShown(isTarget and true or false) end
+		b.focus:SetShown(isFocus and true or false)
+		b.mark:ClearAllPoints()
+		if isFocus then b.mark:SetPoint("RIGHT", b.focus, "LEFT", -2, 0) else b.mark:SetPoint("TOPRIGHT", -4, -2) end
+		-- the mark's index may be hidden: formatted and shown, never tested
+		local shown = false
+		if mob.hasMark then shown = pcall(function() b.mark:SetText(MARK:format(mob.mark)) end) end
+		if not shown then b.mark:SetText("") end
 		table.sort(dots, function(a, c) return (a.at + a.dur) < (c.at + c.dur) end)
 		for j, d in ipairs(dots) do
 			local r = ORow(b, j)
@@ -942,35 +931,101 @@ function lib.InstallDotWatch(ns, list, opts)
 		for j = #dots + 1, #b.rows do b.rows[j]:Hide(); b.rows[j].icon:Hide() end
 		b:SetHeight(OB_HEAD + #dots * OB_ROW + 3)
 	end
-	-- dead mobs go: any unit we can see that is one of them
+	-- the keys a mob is filed under: its GUID, its plates, and "target:<n>" while it was the target
+	-- then (n changes with every target change, so that one only ever joins the same target: the pull's
+	-- GUID and the plate seen later). "name:" keys only time the pulse
+	local function Strong(k) return not k:find("^name:") end
+	local function Drop(mob)
+		for k in pairs(mob.keys) do
+			if O.mobs[k] == mob then O.mobs[k] = nil end
+		end
+		mob.gone = true
+	end
+	-- found under keys of two records (the GUID from the pull, a plate in the fight): one mob
+	local function Merge(into, m)
+		for sk, d in pairs(m.dots) do
+			local have = into.dots[sk]
+			if not have or have.at < d.at then into.dots[sk] = d end
+		end
+		for k in pairs(m.keys) do into.keys[k] = true; O.mobs[k] = into end
+		if not into.hasLabel then into.label, into.hasLabel = m.label, m.hasLabel end
+		if not into.hasMark and m.hasMark then into.mark, into.hasMark = m.mark, true end
+		m.gone = true
+	end
+	function O.Find(id)
+		local found
+		for _, k in ipairs(id.keys) do
+			local m = Strong(k) and O.mobs[k]
+			if m and not m.gone and m ~= found then
+				if found then Merge(found, m) else found = m end
+			end
+		end
+		return found
+	end
+	local function AddKeys(mob, id)
+		for _, k in ipairs(id.keys) do
+			if Strong(k) then mob.keys[k] = true; O.mobs[k] = mob end
+		end
+		-- the label: a readable name over a hidden one; a hidden one is only ever stored and shown
+		if id.name then mob.label, mob.hasLabel = id.name, true
+		elseif id.hasLabel and not mob.hasLabel then mob.label, mob.hasLabel = id.label, true end
+	end
+	-- a new look at the target: a mob it already is learns its new keys (a nameplate that came)
+	function O.Link(id)
+		local mob = O.Find(id)
+		if mob then AddKeys(mob, id) end
+	end
+	-- every unit we can see that is one of them: dead, it goes; else its raid mark is read
 	local OUNITS = { "target", "mouseover", "focus" }
 	for i = 1, 40 do OUNITS[#OUNITS + 1] = "nameplate" .. i end
-	function O.Reap()
-		if not next(O.mobs) then return end
+	function O.Scan()
+		if not next(O.order) then return end
 		for _, u in ipairs(OUNITS) do
-			local g = Safe(UnitGUID, u)
-			if g ~= nil and not ns.IsSecret(g) and O.mobs[g] then
+			local mob
+			if u == "target" or u == "focus" then
+				local id = u == "target" and TargetIdent() or FocusIdent()
+				if not id.none then mob = O.Find(id) end
+			else
+				local g = Readable((Safe(UnitGUID, u)))
+				if g then mob = O.mobs[g] end
+				if mob and not mob.gone and u ~= "mouseover" then
+					-- known by its GUID on a plate: it learns the plate too, for when the GUID hides
+					local k = PlateKey(u)
+					if O.mobs[k] == nil then mob.keys[k] = true; O.mobs[k] = mob end
+				elseif not mob and plateKey[u] then mob = O.mobs[plateKey[u]] end
+			end
+			if mob and not mob.gone then
 				local dead = Safe(UnitIsDead, u)
-				if not ns.IsSecret(dead) and dead then
-					O.mobs[g] = nil
+				if not ns.IsSecret(dead) and dead then Drop(mob)
+				else
+					-- GetRaidTargetIndex may hand back a hidden number: kept as a value, never tested
+					local ok, m = pcall(GetRaidTargetIndex, u)
+					if ok then
+						if ns.IsSecret(m) then mob.mark, mob.hasMark = m, true
+						elseif m ~= nil then mob.mark, mob.hasMark = m, true
+						else mob.mark, mob.hasMark = nil, false end
+					end
 				end
 			end
 		end
 	end
 	function O.Draw(now)
-		if not oframe and not (ns.unlocked or next(O.mobs)) then return end
+		if not oframe and not (ns.unlocked or next(O.order)) then return end
 		local f = OFrame()
 		now = now or GetTime()
-		O.Reap() -- also while hidden: a mob may die as your target, with nothing else shown
-		local here, keep = TargetKey(), {}
-		for _, key in ipairs(O.order) do
-			local mob = O.mobs[key]
-			if mob then
+		O.Scan() -- also while hidden: a mob may die as your target, with nothing else shown
+		local keep = {}
+		for _, mob in ipairs(O.order) do
+			if not mob.gone then
 				for k, d in pairs(mob.dots) do if now - d.at >= d.dur then mob.dots[k] = nil end end
-				if next(mob.dots) then keep[#keep + 1] = key else O.mobs[key] = nil end
+				if next(mob.dots) then keep[#keep + 1] = mob else Drop(mob) end
 			end
 		end
 		O.order = keep
+		local tid, fid = TargetIdent(), FocusIdent()
+		local tmob = not tid.none and O.Find(tid) or nil
+		local fmob = not fid.none and O.Find(fid) or nil
+		O.targetMob = tmob
 		local n, y = 0, 0
 		local function Place(b)
 			b:ClearAllPoints(); b:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -y)
@@ -978,15 +1033,25 @@ function lib.InstallDotWatch(ns, list, opts)
 			b:Show()
 		end
 		if ns.db.dotOthers then
-			for _, key in ipairs(keep) do
-				if key ~= here and n < OB_MAX then
-					n = n + 1
-					local mob, dots = O.mobs[key], {}
-					for _, d in pairs(mob.dots) do dots[#dots + 1] = d end
-					local b = OBlock(n)
-					OFill(b, mob.name, dots, now)
-					Place(b)
-				end
+			-- oldest first, up to OB_MAX; the target always gets one of them
+			local list = {}
+			for _, mob in ipairs(keep) do
+				if not mob.gone then list[#list + 1] = mob end
+			end
+			if #list > OB_MAX and tmob then
+				local at
+				for i, mob in ipairs(list) do if mob == tmob then at = i end end
+				if at and at > OB_MAX then list[OB_MAX] = tmob end
+			end
+			for i = 1, math.min(#list, OB_MAX) do
+				local mob = list[i]
+				n = n + 1
+				local dots = {}
+				for _, d in pairs(mob.dots) do dots[#dots + 1] = d end
+				local b = OBlock(n)
+				b.mob = mob
+				OFill(b, mob, dots, now, mob == tmob, mob == fmob)
+				Place(b)
 			end
 		end
 		if n == 0 and ns.unlocked then -- placing the frame: a sample block
@@ -995,42 +1060,84 @@ function lib.InstallDotWatch(ns, list, opts)
 				if i > 2 then break end
 				dots[#dots + 1] = { at = now - 4 * i, dur = slot.duration or 18, entry = slot.cur or slot.members[1], slot = slot }
 			end
-			if #dots > 0 then n = 1; OFill(OBlock(1), "Your other mobs", dots, now); Place(O.blocks[1]) end
+			if #dots > 0 then
+				n = 1
+				local b = OBlock(1)
+				b.mob = nil
+				OFill(b, { label = "Your mobs", hasLabel = true }, dots, now, true, false)
+				Place(b)
+			end
 		end
-		for i = n + 1, #O.blocks do O.blocks[i]:Hide() end
+		for i = n + 1, #O.blocks do O.blocks[i]:Hide(); O.blocks[i].mob = nil end
 		f:SetHeight(math.max(20, y - 4))
 		f:SetShown(n > 0)
 	end
-	function O.Cast(key, slot, entry, now, name)
-		if key == nil or key == "?" or key == "ambiguous" then return end
-		local mob = O.mobs[key]
+	-- a DoT cast on the mob `id` names (a GUID or a plate key among its keys)
+	function O.Cast(id, slot, entry, now)
+		local mob = O.Find(id)
 		if not mob then
-			mob = { dots = {} }
-			O.mobs[key] = mob
-			O.order[#O.order + 1] = key
+			mob = { dots = {}, keys = {} }
+			O.order[#O.order + 1] = mob
 		end
-		if name then mob.name = name end
+		AddKeys(mob, id)
 		mob.dots[slot.key] = { at = now, dur = Duration(entry), entry = entry, slot = slot }
 		O.Draw(now)
 	end
+	-- a nameplate went (out of range, or dead) or came (a new mob on that token). Gone alive: its
+	-- key is unlinked, and that mob's bars just run out (it can't be told apart from a new one)
+	function O.Plate(token, removed)
+		local k = plateKey[token]
+		local mob = k and O.mobs[k]
+		if removed and mob then
+			local dead = Safe(UnitIsDead, token)
+			if not ns.IsSecret(dead) and dead then Drop(mob)
+			else O.mobs[k] = nil; mob.keys[k] = nil end
+		end
+		plateKey[token] = nil
+		tIdent, fIdent = nil, nil
+	end
 	function O.Clear()
+		for _, mob in ipairs(O.order) do mob.gone = true end
 		wipe(O.mobs); wipe(O.order)
 		O.Draw()
 	end
+	-- "Can be minimized" (93): off, neither frame minimizes, one that is comes back, and their clicks
+	-- go through to the world; switched, the mouse rules are applied again
+	local function RestoreMinimized()
+		for _, f in ipairs({ { frame, "dotPoint" }, { oframe, "dotOthersPoint" } }) do
+			local fr, key = f[1], f[2]
+			if ns.db.minimized and ns.db.minimized[key] then
+				-- not made yet (the mobs frame comes with the first DoT): forget the flag, so it is born shown
+				if fr and fr.Restore then fr:Restore() elseif not fr then ns.db.minimized[key] = nil end
+			end
+		end
+	end
+	function O.ApplyMinimizable()
+		if not CanMinimize() then RestoreMinimized() end
+		if oframe then pcall(lib.CardMouse, ns, oframe) end
+		if frame then frame.vis = nil; Update() end -- SetVisible applies the mouse rules again
+	end
 	local baseUpdate = Update
-	Update = function() baseUpdate(); O.Draw(GetTime()) end
+	Update = function()
+		if not CanMinimize() then RestoreMinimized() end
+		baseUpdate()
+		O.Draw(GetTime())
+	end
 	M.Update = Update
 	ns.DotRefresh = Update
 
 	local ev = CreateFrame("Frame")
 	for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-		"SPELLS_CHANGED", "PLAYER_ENTERING_WORLD" }) do
+		"SPELLS_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_FOCUS_CHANGED" }) do
 		pcall(ev.RegisterEvent, ev, e)
 	end
 	for _, e in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_SENT" }) do
 		if not pcall(ev.RegisterUnitEvent, ev, e, "player") then pcall(ev.RegisterEvent, ev, e) end
 	end
 	pcall(ev.RegisterUnitEvent, ev, "UNIT_AURA", "target")
+	-- nameplates come and go (93): a token passes to another mob, and a mob seen dead goes
+	pcall(ev.RegisterEvent, ev, "NAME_PLATE_UNIT_ADDED")
+	pcall(ev.RegisterEvent, ev, "NAME_PLATE_UNIT_REMOVED")
 	-- learn each debuff's real duration while the target's auras can be read (in the open world;
 	-- hidden in instance combat): stored by name, used from the next layout out of combat (87)
 	local function Learn()
@@ -1056,19 +1163,23 @@ function lib.InstallDotWatch(ns, list, opts)
 			if W.durChanged and not InCombatLockdown() then W.durChanged = nil; Update() end
 			return
 		end
+		if event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
+			if type(unit) == "string" and not ns.IsSecret(unit) then O.Plate(unit, event == "NAME_PLATE_UNIT_REMOVED") end
+			return
+		end
 		if event == "UNIT_SPELLCAST_SENT" then -- unit, target name, cast GUID, spell ID
 			if not ns.IsSecret(unit) and unit == "player" and frame then ns.DotSent(a3, a2) end
 			return
 		end
 		if event == "UNIT_SPELLCAST_SUCCEEDED" then -- unit, cast GUID, spell ID
-			if not ns.IsSecret(unit) and unit == "player" and not ns.IsSecret(a3) and frame then
-				ns.DotCast(a3, a2)
-				-- a pull cast out of combat: the timeline may grow to fit it before the fight (91)
-				if not InCombatLockdown() and (ns.db.dotLook or "bars") ~= "bars" then Update() end
-			end
+			if ns.IsSecret(unit) or unit ~= "player" or not frame then return end
+			if ns.IsSecret(a3) then Note("a cast with a hidden spell ID: dropped") return end
+			ns.DotCast(a3, a2)
 			return
 		end
-		if event == "PLAYER_TARGET_CHANGED" then Retarget() end
+		if event == "PLAYER_TARGET_CHANGED" then TargetChanged(); Retarget() end
+		if event == "PLAYER_FOCUS_CHANGED" then fIdent = nil; O.Draw(GetTime()) return end
+		if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then tIdent, fIdent = nil, nil end -- the GUID may hide or show
 		if event == "PLAYER_REGEN_ENABLED" then
 			RetryOff()
 			O.Clear() -- the fight is over: its mobs are dead or reset

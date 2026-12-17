@@ -135,4 +135,6 @@ Mouse while locked (since 62): every card takes mouse-over and the right button;
 
 A protected box (secure buttons inside) can't hide in combat: it fades to 0.15 and becomes the tab once the fight is over (`lib.AfterCombat(fn)` runs `fn` after combat lockdown ends). A box that sets `frame.fadeOnly = true` (since 83; the DoT watch, which holds the game's aura containers) is treated the same way in combat even when it isn't protected.
 
+`frame.canMinimize` (since 93): a function set before `ns.MakeMovable`. While it returns false, a right-click (and `Dismiss()`) does nothing and, while locked, the box lets every mouse button through to the world (`SetMouseClickEnabled(false)`). The DoT watch uses it for its switch **Can be minimized** (`dotMinimizable`, off by default).
+
 `lib.RightClickDismiss(ns, button, box)`: a secure button inside a box keeps its left-click action, gets `type2 = "none"` (out of combat) and calls `box:Dismiss()` (minimize, for a box) on a right-click. `frame:Restore()` un-minimizes; `frame.isDismissable` is true once a frame has either behaviour.

@@ -606,8 +606,8 @@ function lib.InstallOptions(ns, cfg)
 			names[#names + 1] = n; keyOf[n] = key
 		end
 		local about = {
-			blizzard = "The game's own grey and silver tooltips, dialogs and buttons.",
-			flat = "Thin black edges on dark grey, plain text. Fits EllesmereUI and ElvUI.",
+			blizzard = "The game's own grey and silver dialogs and buttons.",
+			flat = "Thin black edges on dark grey. Fits EllesmereUI and ElvUI.",
 		}
 		for k, v in pairs(UI.SkinAbout) do about[k] = v end
 		local function Current() return ns.db.skin or UI.DefaultSkin end
