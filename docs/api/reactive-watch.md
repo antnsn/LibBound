@@ -47,5 +47,7 @@ start, the still stays, so the whole sheet never shows at once (since LibBound 5
 ## Options
 
 On the **Procs** page (shared with the proc watch; `ns.ReactiveOptions(page, UI)`): **Show <name>**
-(on), **Painted <name>** with `art` (on), **Sound when <name> is ready** (off; once each time it
-lights up, not at login and not while only the power is short).
+(on) with its explanation, then side by side **Painted <name>** with `art` (on) and **Sound when
+<name> is ready** (off; once each time it lights up, not at login and not while only the power is
+short). What those two do is said once in a note below them all (since 93: three warrior abilities
+with a description on every switch ran past the page's bottom).

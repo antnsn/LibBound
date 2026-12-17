@@ -37,6 +37,8 @@
 -- frame (secure buttons inside) can't hide in combat: it fades almost away and hides once the
 -- fight is over. lib.RightClickDismiss(ns, button, box) makes a secure button
 -- inside a box call box:Dismiss() (minimize) on a right-click instead of casting (type2 = "none").
+-- frame.canMinimize (since 93): a function; while it returns false a right-click on the box does
+-- nothing and its clicks go through to the world (the DoT frames' "Can be minimized" switch).
 -- Dead or a ghost (since 67): every card hides (not while unlocked) and comes back once alive
 -- when the module still wanted it; lib.PlayerDead() says whether that is now. The loader calls
 -- card:SyncLife() on PLAYER_DEAD/ALIVE/UNGHOST, then every module's Update.
@@ -62,6 +64,8 @@ function lib.CardMouse(ns, f)
 	end
 	if f.clickable then f:EnableMouse(true) return end
 	f:SetMouseMotionEnabled(true)
+	-- nothing to do with a right-click (93): every button goes through
+	if f.canMinimize and not f.canMinimize() then f:SetMouseClickEnabled(false) return end
 	local ok = f.SetPassThroughButtons and pcall(f.SetPassThroughButtons, f, "LeftButton", "MiddleButton", "Button4", "Button5")
 	f:SetMouseClickEnabled(ok and true or false)
 end
@@ -362,7 +366,7 @@ function lib.MakeMinimizable(ns, c, key)
 	end
 	function c:SetShown(on) if on then self:Show() else self:Hide() end end
 	function c:Dismiss() -- minimize (the name RightClickDismiss and card code use)
-		if ns.unlocked or not wanted then return end
+		if ns.unlocked or not wanted or (c.canMinimize and not c.canMinimize()) then return end
 		ns.db.minimized = ns.db.minimized or {}
 		ns.db.minimized[key] = true
 		if GameTooltip:GetOwner() == self then GameTooltip:Hide() end

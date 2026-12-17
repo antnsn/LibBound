@@ -248,7 +248,7 @@ function lib.InstallPowerBar(ns, opts)
 		local names, keyOf, nameOf = {}, {}, {}
 		for _, l in ipairs(LOOKS) do names[#names + 1] = l[2]; keyOf[l[2]] = l[1]; nameOf[l[1]] = l[2] end
 		local about = {
-			skin = "Painted in the addon's own skin, plain in the Blizzard and Flat skins.",
+			skin = "Painted in the addon's own skin; plain in Blizzard and Flat.",
 			painted = "The painted bar, whatever the skin.",
 			flat = "A plain bar in flat colours, whatever the skin.",
 		}
