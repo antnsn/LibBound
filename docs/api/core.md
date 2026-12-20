@@ -55,6 +55,7 @@ Every field it reads:
 | `carrot` | boolean | `nil` | LibBound 30 and later: `carrot = false` turns the shared [Carrot on a Stick](carrot.html) off. |
 | `camp` | boolean | `nil` | LibBound 41 and later: `camp = false` turns [Camp Benefits](camp.html) off (timer and feature check). |
 | `campPage` | boolean | `nil` | LibBound 41 and later: `campPage = false` leaves out the Camp page; call `ns.CampOptions(page, UI)` on a page of your own (Lightbound: Weapon & camp). |
+| `stats` | boolean | `nil` | LibBound 94 and later: `stats = false` leaves out the [stats panel](stats.html) beside the character sheet and its page. |
 
 **Returns** `true` when the player's class is not `cfg.class`, else `false`.
 
@@ -307,6 +308,7 @@ Every `ns.db` key ending in `Point` back to its default, `ns.db.scales` cleared,
 | `/cmd reset` | `ns.ResetPositions()` |
 | `/cmd grid [size]` | With a number: grid size (4 to 100) and snap on. Without: snap on or off. |
 | `/cmd minimap` | Minimap button on or off. |
+| `/cmd stats` | The [stats panel](stats.html) beside the character sheet on or off (since 94). |
 | `/cmd explain` | Explanations in tooltips on or off. |
 | `/cmd shots` | Hidden: not in the help. Screenshots for the docs, see [Shots](shots.html). |
 

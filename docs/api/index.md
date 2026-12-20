@@ -32,6 +32,7 @@ Two kinds of names:
 | [Camp Benefits](camp.html) | `Camp.lua` | `camp` timer, `ns.CampOptions`, `ns.CampMissing` |
 | [Proc watch](proc-watch.html) | `ProcWatch.lua` | `Bound.InstallProcWatch`, `ns.ProcWatchOptions`, `<key>Watch` |
 | [Reactive watch](reactive-watch.html) | `ReactiveWatch.lua` | `Bound.InstallReactiveWatch`, `ns.ReactiveOptions`, `<key>React` |
+| [Stats](stats.html) | `Stats.lua` | `ns.StatPresets`; `ns.StatsLines`, `ns.StatsOptions` |
 | [Carrot on a Stick](carrot.html) | `Carrot.lua` | nothing: `NewAddon` installs it |
 | [Shots](shots.html) | `Shots.lua`, `tools/crop_shots.py` | `/<cmd> shots` |
 | [Combo bar](combo-bar.html) | `ComboBar.lua`, `tools/make_combo_media.py` | `Bound.InstallComboBar` |
@@ -51,6 +52,8 @@ Bound.InstallSkin(ns, { skins, order, default, about }) -- ns.UI, widgets, ns.Ma
 Bound.InstallBuffTimers(ns)                             -- ns.MakeBuffTimer, Well-Rested, Well Fed
 Bound.InstallMinimap(ns)
 -- Buffs.lua, Reagents.lua: ns.MakeBuffTimer, ns.MakeCard, ns.groupBuffs, modules
+-- Stats.lua
+ns.StatPresets({ { key, name, tree, rows }, ... })      -- the rows of the stats panel, per spec
 -- Travel.lua
 Bound.InstallTravel(ns, cfg)
 -- Options.lua

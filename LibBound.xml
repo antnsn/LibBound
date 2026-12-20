@@ -24,5 +24,6 @@
 	<Script file="ProcWatch.lua"/>
 	<Script file="ReactiveWatch.lua"/>
 	<Script file="DotWatch.lua"/>
+	<Script file="Stats.lua"/>
 	<Script file="BuffTimer.lua"/> <!-- last: it ends the install (lib.installing) -->
 </Ui>

@@ -17,9 +17,10 @@
 --   migrate = function(db, defaults) end, -- optional, after the defaults are in
 --   buffKey = false, carrot = false,      -- optional: no shared buff key / Carrot on a Stick
 --   camp = false, campPage = false,       -- optional: no Camp Benefits / its section on your own page
+--   stats = false,                        -- optional: no stats panel beside the character sheet (Stats.lua)
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 93
+local MAJOR, MINOR = "LibBound-1.0", 94
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -195,6 +196,7 @@ function lib:NewAddon(addonName, ns, cfg)
 	if lib.InstallBuffKey and cfg.buffKey ~= false then lib.InstallBuffKey(ns) end
 	if lib.InstallCarrot and cfg.carrot ~= false then lib.InstallCarrot(ns) end
 	if lib.InstallCamp and cfg.camp ~= false then lib.InstallCamp(ns) end
+	if lib.InstallStats and cfg.stats ~= false then lib.InstallStats(ns) end
 	lib.InstallLoader(ns, addonName, cfg)
 	lib.InstallSlash(ns, addonName, cfg)
 	return false
@@ -579,6 +581,13 @@ function lib.InstallSlash(ns, addonName, cfg)
 			help = "what the proc watches set up (for a bug report)" },
 		dots = { fn = function() if ns.DotReport then ns.DotReport() else ns.Print("no DoT timers in this addon") end end,
 			help = "what the DoT timers set up (for a bug report)" },
+		stats = { fn = function()
+			if not ns.StatsOptions then ns.Print("no stats panel in this addon") return end
+			ns.db.stats = not ns.db.stats
+			ns.Print("stats panel beside the character sheet " .. OnOff(ns.db.stats))
+			local win = ns.optionsState and ns.optionsState.win -- the open Stats page shows the new state
+			if win and win:IsShown() and win.Sync then win.Sync() end
+		end, help = "show or hide the stats panel beside the character sheet" },
 		minimap = { fn = function() ns.db.minimap = not ns.db.minimap; ns.Print("minimap button " .. OnOff(ns.db.minimap)) end,
 			help = "show or hide the minimap button" },
 		explain = { fn = function() ns.db.explain = not ns.db.explain; ns.Print("explanations in tooltips " .. OnOff(ns.db.explain)) end,

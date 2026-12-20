@@ -60,6 +60,8 @@ Call it last, after every file has added its pages. It defines `ns.ToggleOptions
 - **Carrot on a Stick** (when `NewAddon` installed it): a cycle Off / Top trinket / Bottom trinket for `carrotSwap` and `carrotSlot`. See [Carrot on a Stick](carrot.html).
 - Then `cfg.extras(UI, page, width)`.
 
+**Stats** (after Camp, unless `NewAddon { stats = false }`; since 94): the master switch, the hit caps, the Spec choice and a switch per row. See [Stats](stats.html).
+
 **Camp** (after Extras, unless `NewAddon { campPage = false }` or `camp = false`): the Camp Benefits timer row (`UI.TimerRow`), the chat line switch (`campMissing`) and one toggle per camp feature (`campWant`). See [Camp Benefits](camp.html).
 
 **Skin** ("How <title>'s frames look. A new skin applies after a reload."):
