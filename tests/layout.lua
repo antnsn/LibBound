@@ -7,6 +7,7 @@
 -- measures the real thing in a dev copy. Synced into Libs/LibBound/tests/ by tools/sync-libbound.sh.
 --   local L = dofile(wb.dir .. "/Libs/LibBound/tests/layout.lua")
 --   L.Problems(root, opts) -> list of strings (empty: fits); L.Rect(region, root) -> l, r, t, b
+--   L.Outside(root) -> list of strings: textures and frames drawn outside root's box (95)
 --   L.Pages(ns) -> { { title, used, height, problems } }, every options page shown once and measured
 local L = {}
 local wb = _G.wb -- the stand-in client's test API
@@ -96,7 +97,10 @@ end
 function Frame:GetVerticalScroll() return self.__vscroll or 0 end
 function Frame:SetVerticalScroll(v) self.__vscroll = v end
 function Frame:GetVerticalScrollRange() return 0 end
-function Frame:IsTruncated() return self.__wrap == false and (self.__w or 0) > 0 and NaturalWidth(self) > self.__w end
+-- a frame that cuts its children off at its own box (the power bar's fill, since 95)
+function Frame:SetClipsChildren(on) self.__clips = on and true or false end
+function Frame:DoesClipChildren() return self.__clips == true end
+function Frame:IsTruncated()return self.__wrap == false and (self.__w or 0) > 0 and NaturalWidth(self) > self.__w end
 
 -- a point name split in its horizontal and vertical part
 local H = { TOPLEFT = "L", LEFT = "L", BOTTOMLEFT = "L", TOPRIGHT = "R", RIGHT = "R", BOTTOMRIGHT = "R", TOP = "C", CENTER = "C", BOTTOM = "C" }
@@ -240,6 +244,33 @@ function L.Problems(root, opts)
 			local a, b = Rect(frames[i]), Rect(frames[j])
 			if a and b and Shown(frames[i], root) and Shown(frames[j], root) and Overlap(a, b) then
 				out[#out + 1] = ("%s and %s overlap"):format(Name(frames[i]), Name(frames[j]))
+			end
+		end
+	end
+	return out
+end
+
+-- Outside(root): every shown texture and frame under root that is drawn outside root's box, as
+-- a list of strings (empty: all inside). Exact, no slack. What a clipping frame
+-- (SetClipsChildren) cuts off is not drawn, so it does not count. Texts are not measured
+-- (Problems does that, with its estimates). Since 95.
+function L.Outside(root)
+	local Rect = Resolver(root)
+	local W, Hh = root.__w or 0, root.__h or 0
+	local out = {}
+	for _, o in ipairs(Walk(root)) do
+		local r = o.__kind ~= "FontString" and Rect(o)
+		if r then
+			local l, rr, t, b = r[1], r[2], r[3], r[4]
+			local p = o.__parent
+			while p do -- root too: a root that clips shows nothing outside itself
+				local c = p.__clips and Rect(p)
+				if c then l, rr, t, b = math.max(l, c[1]), math.min(rr, c[2]), math.min(t, c[3]), math.max(b, c[4]) end
+				if p == root then break end
+				p = p.__parent
+			end
+			if rr > l and t > b and (l < -0.01 or rr > W + 0.01 or t > 0.01 or b < -Hh - 0.01) then
+				out[#out + 1] = ("%s at %.1f..%.1f across, %.1f..%.1f down in a box of %.1f x %.1f"):format(Name(o), l, rr, -t, -b, W, Hh)
 			end
 		end
 	end

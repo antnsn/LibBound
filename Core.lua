@@ -20,7 +20,7 @@
 --   stats = false,                        -- optional: no stats panel beside the character sheet (Stats.lua)
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 94
+local MAJOR, MINOR = "LibBound-1.0", 95
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
