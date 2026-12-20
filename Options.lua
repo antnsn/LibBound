@@ -3,7 +3,7 @@
 --   ns.optionPages[#ns.optionPages + 1] = function(UI) local p = UI.NewPage("Title", "sub") ... end
 -- Widgets return (widget, height); add the height with p:Add(h). UI.CONTENT_W is the usable width.
 -- LibBound adds the shared pages itself: "Extras" (buff key, Well Rested, Well Fed,
--- Carrot on a Stick, then the addon's own extras), "Procs" (ProcWatch.lua), "Group" (who buffs the group, only for an addon
+-- Carrot on a Stick, then the addon's own extras), "Procs" (ProcWatch.lua), "Stats" (Stats.lua), "Group" (who buffs the group, only for an addon
 -- whose group buffs have assignment slots) and "Skin" (the skin, explanations, the minimap button). lib.InstallOptions(ns, { header = "Mage helper", launcher = "one line for Settings",
 --   extras = function(UI, page, width) end, -- more sections on the Extras page
 --   groups = { { "You", { "Self buffs", ... } }, { "General", { "Extras", "Skin" } } } -- optional:
@@ -742,6 +742,10 @@ function lib.InstallOptions(ns, cfg)
 		end
 		if ns.CampOptions and ns.cfg.campPage ~= false then
 			ns.CampOptions(UI.NewPage("Camp", "Camp Benefits from a campfire: a warning before it runs out, and which features it lacks."), UI)
+		end
+		-- "Stats": the panel beside the character sheet (Stats.lua, since 94)
+		if ns.StatsOptions then
+			ns.StatsOptions(UI.NewPage("Stats", "The stats your spec gears for, beside the character sheet. Unlock frames to move the panel."), UI)
 		end
 		if lib.AssignPage then lib.AssignPage(ns, UI, CONTENT_W) end -- "Group": who buffs the group (Assign.lua)
 		BuildSkin()

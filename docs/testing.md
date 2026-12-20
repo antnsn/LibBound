@@ -154,7 +154,7 @@ In every addon. Copies `../LibBound` into `Libs/LibBound`, so the addon runs in 
 # wowbench pack ([[pack.embed]] in wowbench.toml).
 ```
 
-It copies `LibBound.xml`, `LICENSE`, every `*.lua` file (a new LibBound file needs no change here), the three minimap libraries and (since 93) `tests/layout.lua` for the layout checks. Run it after every LibBound change, then `/reload` in game.
+It copies `LibBound.xml`, `LICENSE`, every `*.lua` file (a new LibBound file needs no change here), the three minimap libraries and (since 93) `tests/layout.lua` for the layout checks, and (since 94) `tests/stats.lua`, the [stats panel](api/stats.html#testing)'s fakes and shared checks. Run it after every LibBound change, then `/reload` in game.
 
 `Libs/LibBound/` is in the addon's `.gitignore`. Release zips embed LibBound through `wowbench.toml`:
 
