@@ -16,7 +16,7 @@ Bound.InstallReactiveWatch(ns, { {
   key = "revenge",                 -- settings: <key>React, <key>ReactSound, <key>ReactArt, <key>ReactPoint
   ranks = ns.DATA.revenge,         -- lowest first; the highest known rank is asked
   name = "Revenge", icon = "Interface\\Icons\\Ability_Warrior_Revenge", explain = "...",
-  cooldown = 5,                    -- seconds it stays hidden after you cast it
+  cooldown = 5,                    -- its cooldown in seconds, counted from your own cast
   point = { "CENTER", "UIParent", "CENTER", -50, -170 },
   art = { size = 64, file = ns.MEDIA .. "Revenge",                -- optional painted look
           loop = { file = ns.MEDIA .. "RevengeLoop", cols = 16, rows = 8, frames = 96, duration = 4 } },
@@ -35,8 +35,13 @@ watch instead of guessing.
 
 - **Usable**: shown, with a lit border (classic) or the painting.
 - **Only the power is short**: shown dimmed blue, like an action button.
-- **On cooldown**: being usable says nothing about a cooldown, so after the player's own cast
-  (`UNIT_SPELLCAST_SUCCEEDED`, the player only) the watch stays hidden for `cooldown` seconds.
+- **On cooldown**: being usable says nothing about a cooldown, so the watch counts `cooldown`
+  seconds from the player's own cast (`UNIT_SPELLCAST_SUCCEEDED`, the player only). Usable again
+  during that time (a second block right after Revenge): shown grey and unlit, on the still, with a
+  cooldown sweep from the watch's own numbers (`w.sweep`; the game's are secret in combat), and lit,
+  with the sound, when the cooldown is over. Not usable: hidden, as always. Until LibBound 96 the
+  watch stayed hidden for the whole cooldown, so a proc that came during it showed late or, when it
+  ran out first, not at all.
 
 ## The painting
 

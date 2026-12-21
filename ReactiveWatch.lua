@@ -8,15 +8,19 @@
 --                                 -- (on, with art), <key>ReactPoint (frame position)
 --     ranks = { 6572, 6574 },     -- lowest first; the highest known rank is asked; none known: hidden
 --     name = "Revenge", icon = "Interface\\Icons\\Ability_Warrior_Revenge", explain = "...",
---     cooldown = 5,               -- optional: seconds it stays hidden after you cast it (being usable
---                                 -- says nothing about a cooldown)
+--     cooldown = 5,               -- optional: its cooldown in seconds, counted from your own cast (being
+--                                 -- usable says nothing about a cooldown): see below
 --     point = { "CENTER", "UIParent", "CENTER", 0, -170 },
 --     art = {                     -- optional: a painted look instead of the game's icon (a switch)
 --       size = 64, file = "Interface\\AddOns\\X\\Media\\Revenge",
 --       loop = { file = "...", cols = 16, rows = 8, frames = 96, duration = 4 },  -- optional flipbook
 --     },
 --   }, ... })
--- Shown while usable, and dimmed blue while only the power (rage, energy, mana) is short. Each watch
+-- Shown while usable, and dimmed blue while only the power (rage, energy, mana) is short. While it
+-- cools down after your cast it is shown only if it is usable again already (a second block right
+-- after Revenge): grey and unlit, with the cooldown sweeping over it, and it lights up (and sounds)
+-- when the cooldown is over. Until 96 it stayed hidden for the whole cooldown, so a proc that came
+-- during it showed late or not at all. Each watch
 -- is a movable frame (<Addon><Key>React, /<slash> unlock). The options get switches on the "Procs"
 -- page (ns.ReactiveOptions, called by Options.lua). In combat it also asks ten times a second
 -- (since 53): SPELL_UPDATE_USABLE can come late after a block or dodge, and the action bars' own
@@ -59,12 +63,35 @@ function lib.InstallReactiveWatch(ns, list)
 		if w.painted then w.painted:SetShown(art and true or false) end
 	end
 
-	local function Tint(w, dim)
+	local function Tint(w, dim, cooling)
 		local r, g, b = 1, 1, 1
-		if dim then r, g, b = 0.45, 0.45, 1 end
+		if dim then r, g, b = 0.45, 0.45, 1 elseif cooling then r, g, b = 0.6, 0.6, 0.6 end
 		w.icon:SetVertexColor(r, g, b)
 		if w.paintTex then w.paintTex:SetVertexColor(r, g, b) end
-		w.border:SetShown(not dim)
+		w.border:SetShown(not dim and not cooling)
+	end
+
+	-- the cooldown over the icon, from our own numbers (the time of the cast and cfg.cooldown): the
+	-- game's are secret in combat. Started once per cast, not on every pass.
+	local function Sweep(w, cooling)
+		local cd = w.sweep
+		if not cd then return end
+		if not cooling then
+			if w.swept then w.swept = nil; cd:Clear() end
+			cd:Hide()
+			return
+		end
+		-- the painting is not a square: its still masks the sweep (set again when Painted is switched)
+		local mask = UseArt(w) and w.art.file or ""
+		if w.sweptMask ~= mask then
+			w.sweptMask = mask
+			if cd.SetSwipeTexture then pcall(cd.SetSwipeTexture, cd, mask) end
+		end
+		if w.swept ~= w.coolUntil then
+			w.swept = w.coolUntil
+			cd:SetCooldown(w.coolUntil - w.cooldown, w.cooldown)
+		end
+		cd:Show()
 	end
 
 	-- the painting: the still while hidden or unlocked; the sheet with its flipbook only while it
@@ -94,29 +121,33 @@ function lib.InstallReactiveWatch(ns, list)
 		Layout(w)
 		w.spell = Known(w)
 		if ns.unlocked then -- the preview to place it: the still
-			Tint(w, false); Animate(w, false); f:Show()
+			Tint(w, false); Sweep(w, false); Animate(w, false); f:Show()
 			return
 		end
-		local show, dim = false, false
+		local show, dim, cooling = false, false, false
 		if ns.db[w.key .. "React"] and w.spell then
 			local usable, noPower = Usable(w.spell)
-			local cooling = w.coolUntil and GetTime() < w.coolUntil
-			show = (usable or noPower) and not cooling
+			show = usable or noPower
 			dim = noPower and not usable
+			-- usable again while it still cools down (a second proc): shown, but not lit yet
+			cooling = show and w.coolUntil ~= nil and GetTime() < w.coolUntil
 		end
 		if show then
 			local tex = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(w.spell)
 			w.icon:SetTexture((not ns.IsSecret(tex) and tex) or w.icon_ or 134400)
 		end
-		Tint(w, dim)
-		-- the sound: once each time it becomes usable (not at login, not while only rage is short)
-		if show and not dim and not w.lit and w.ready and ns.db[w.key .. "ReactSound"] then
+		Tint(w, dim, cooling)
+		Sweep(w, cooling)
+		-- the sound: once each time it can be pressed (not at login, not while only rage is short or
+		-- it still cools down)
+		local lit = show and not dim and not cooling
+		if lit and not w.lit and w.ready and ns.db[w.key .. "ReactSound"] then
 			PlaySound(SOUNDKIT and SOUNDKIT.RAID_WARNING or 8959, "Master")
 		end
-		w.lit = show and not dim
+		w.lit = lit
 		w.ready = true
 		f:SetShown(show)
-		Animate(w, show and UseArt(w))
+		Animate(w, show and not cooling and UseArt(w)) -- the still while it cools down
 	end
 
 	-- many events can come in one frame (power ticks while rage moves): one pass on the next frame
@@ -172,6 +203,15 @@ function lib.InstallReactiveWatch(ns, list)
 				tex:SetTexCoord(0, 1 / loop.cols, 0, 1 / loop.rows)
 			end
 		end
+		if w.cooldown then
+			local cd = CreateFrame("Cooldown", nil, f, "CooldownFrameTemplate")
+			cd:SetAllPoints(f)
+			cd:SetFrameLevel(f:GetFrameLevel() + 5) -- over the icon and the painting
+			if cd.SetDrawEdge then cd:SetDrawEdge(false) end
+			if cd.SetDrawBling then cd:SetDrawBling(false) end
+			cd:Hide()
+			w.sweep = cd
+		end
 		ns.MakeMovable(f, w.key .. "ReactPoint", true)
 		ns.ApplyPoint(f, w.key .. "ReactPoint")
 		f:Hide()
@@ -190,7 +230,7 @@ function lib.InstallReactiveWatch(ns, list)
 			if e == "UNIT_HEALTH" and unit ~= "target" then return end
 			if e == "UNIT_SPELLCAST_SUCCEEDED" then
 				if unit ~= "player" or ns.IsSecret(spellID) then return end
-				-- our own cast: hidden for its cooldown, then asked again
+				-- our own cast: its cooldown runs from now; asked again when it is over
 				for _, w in ipairs(watches) do
 					if w.cooldown then
 						for _, id in ipairs(w.ranks) do
