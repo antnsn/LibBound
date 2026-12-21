@@ -7,6 +7,12 @@
 -- bar texture, the Flat skin a plain bar in flat colours (lib.BarLook in ComboBar.lua). The player
 -- can pick the bar's look apart from the skin (powerLook: "skin", "painted" or "flat"; since 52).
 -- The look is fixed until a reload, like the skin.
+-- Nothing is drawn outside the bar (since 95): in the plain looks the line at the fill's end is
+-- as thick as the fill and the fill box cuts off what would pass it, and the full glow is a
+-- bright edge inside the bar. The rage colour is Marius' #BC4733 (since 95).
+-- The plain bar (since 95) is 20 thick, so "100" fits on it upright, and its fill ends in a glow:
+-- a bright edge with a soft bloom that fades back into the fill (bar.bloom) and a little ahead
+-- into the empty part (bar.bloomAhead); both are nil in the painted look.
 -- Rage the addon can't read (a secret value) still fills the bar and shows its number: the game
 -- draws a secret value it is handed. Only what needs comparing (the full glow) is left out then.
 --   Bound.InstallPowerBar(ns, {
@@ -29,7 +35,26 @@ local IsSecret = lib.IsSecret
 -- a quarter turn to the left: the art's left end at the bottom, its top edge on the left
 local ROTATED = { 1, 0, 0, 0, 1, 1, 0, 1 }
 local WHITE = "Interface\\Buttons\\WHITE8x8"
-local PLAIN_W, PLAIN_H = 220, 14 -- the plain bar, horizontal
+local PLAIN_W, PLAIN_H = 220, 20 -- the plain bar, horizontal
+local PLAIN_FILL = PLAIN_H - 2 -- its fill's thickness, inside the 1px edge
+local FLAT_LINE = 2 -- the Flat look's line at the fill's end
+local STOCK_SPARK = 12 -- the Blizzard look's spark, along the bar
+local BLOOM, BLOOM_AHEAD = 30, 8 -- the glow at the fill's end: back into the fill, ahead into the empty part
+local BLOOM_COLOR = { 1, 0.82, 0.62 } -- warm light, added onto the fill
+-- the casting bar's spark is see-through above and below its middle half: only that half is
+-- drawn, so the spark is no thicker than the fill (upright, and turned a quarter to the left)
+local SPARK_MID = { 0, 1, 0.25, 0.75 }
+local SPARK_MID_ROTATED = { 1, 0.25, 0, 0.25, 1, 0.75, 0, 0.75 }
+local SIDES = { { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
+	{ "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }
+
+-- a texture fading from one colour to another ({ r, g, b, a }): from the left to the right, or
+-- from the bottom to the top
+local function Gradient(tex, way, from, to)
+	tex:SetTexture(WHITE)
+	if CreateColor and pcall(tex.SetGradient, tex, way, CreateColor(unpack(from)), CreateColor(unpack(to))) then return end
+	tex:SetVertexColor(to[1], to[2], to[3], math.max(from[4], to[4]) / 2) -- no gradients: an even glow
+end
 
 function lib.InstallPowerBar(ns, opts)
 	opts = opts or {}
@@ -47,7 +72,7 @@ function lib.InstallPowerBar(ns, opts)
 	local M = {}
 	ns.modules[#ns.modules + 1] = M
 	local bar, sb, top, look
-	local COLOR = opts.color or { 0.80, 0.12, 0.08 }
+	local COLOR = opts.color or { 0.737, 0.278, 0.200 } -- rage: Marius' #BC4733
 	local art = {} -- the canvas-sized textures, turned with the bar
 
 	local function Active()
@@ -64,14 +89,43 @@ function lib.InstallPowerBar(ns, opts)
 			if vertical then bar:SetSize(PLAIN_H, PLAIN_W) else bar:SetSize(PLAIN_W, PLAIN_H) end
 			sb:SetPoint("TOPLEFT", bar, "TOPLEFT", 1, -1)
 			sb:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", -1, 1)
+			-- the line at the fill's end, never thicker than the fill. Flat: a thin line, the last
+			-- of the fill itself. Blizzard: the game's spark on the fill's end (the fill box cuts
+			-- off what would pass the bar's end)
+			local fill = sb:GetStatusBarTexture()
+			sb:SetClipsChildren(true)
+			-- the glow: brightest at the fill's end, fading back into the fill and, shorter and
+			-- fainter, ahead into the empty part. As thick as the fill; the fill box cuts off what
+			-- would pass the bar's ends (a fill shorter than the bloom, an end near full)
+			local c = BLOOM_COLOR
+			bar.bloom:ClearAllPoints(); bar.bloomAhead:ClearAllPoints()
 			if vertical then
-				bar.spark:SetTexCoord(unpack(ROTATED)) -- the upright spark lies across the fill's top
-				bar.spark:SetSize(PLAIN_H * 2, 12)
-				bar.spark:SetPoint("CENTER", sb:GetStatusBarTexture(), "TOP")
+				bar.bloom:SetSize(PLAIN_FILL, BLOOM); bar.bloom:SetPoint("TOP", fill, "TOP")
+				bar.bloomAhead:SetSize(PLAIN_FILL, BLOOM_AHEAD); bar.bloomAhead:SetPoint("BOTTOM", fill, "TOP")
 			else
+				bar.bloom:SetSize(BLOOM, PLAIN_FILL); bar.bloom:SetPoint("RIGHT", fill, "RIGHT")
+				bar.bloomAhead:SetSize(BLOOM_AHEAD, PLAIN_FILL); bar.bloomAhead:SetPoint("LEFT", fill, "RIGHT")
+			end
+			local way = vertical and "VERTICAL" or "HORIZONTAL" -- from the left, or from the bottom
+			Gradient(bar.bloom, way, { c[1], c[2], c[3], 0 }, { c[1], c[2], c[3], 0.55 })
+			Gradient(bar.bloomAhead, way, { c[1], c[2], c[3], 0.30 }, { c[1], c[2], c[3], 0 })
+			if look == "flat" then
 				bar.spark:SetTexCoord(0, 1, 0, 1)
-				bar.spark:SetSize(12, PLAIN_H * 2)
-				bar.spark:SetPoint("CENTER", sb:GetStatusBarTexture(), "RIGHT")
+				if vertical then
+					bar.spark:SetSize(PLAIN_FILL, FLAT_LINE)
+					bar.spark:SetPoint("TOP", fill, "TOP")
+				else
+					bar.spark:SetSize(FLAT_LINE, PLAIN_FILL)
+					bar.spark:SetPoint("RIGHT", fill, "RIGHT")
+				end
+			elseif vertical then
+				bar.spark:SetTexCoord(unpack(SPARK_MID_ROTATED)) -- the upright spark lies across the fill's top
+				bar.spark:SetSize(PLAIN_FILL, STOCK_SPARK)
+				bar.spark:SetPoint("CENTER", fill, "TOP")
+			else
+				bar.spark:SetTexCoord(unpack(SPARK_MID))
+				bar.spark:SetSize(STOCK_SPARK, PLAIN_FILL)
+				bar.spark:SetPoint("CENTER", fill, "RIGHT")
 			end
 			sb:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
 			sb:SetRotatesTexture(vertical)
@@ -129,7 +183,9 @@ function lib.InstallPowerBar(ns, opts)
 		else
 			bar.text:Hide()
 		end
-		bar.spark:SetShown(secret or (cur > 0 and cur < mx))
+		local mid = secret or (cur > 0 and cur < mx)
+		bar.spark:SetShown(mid)
+		if bar.bloom then bar.bloom:SetShown(mid); bar.bloomAhead:SetShown(mid) end
 		bar.full:SetShown(not secret and cur >= mx)
 		return secret, cur
 	end
@@ -167,30 +223,41 @@ function lib.InstallPowerBar(ns, opts)
 	end
 
 	-- the plain bar (Blizzard and Flat skins): a dark track, a 1px edge, the fill in the power's
-	-- colour; full is a bright edge
+	-- colour; full is a bright edge, inside the bar
 	local function BuildPlain()
 		local back = bar:CreateTexture(nil, "BACKGROUND")
 		back:SetAllPoints(); back:SetColorTexture(0, 0, 0, look == "flat" and 0.75 or 0.55)
 		sb:SetStatusBarTexture(look == "flat" and WHITE or lib.STOCK_TEX.statusbar)
 		sb:SetStatusBarColor(COLOR[1], COLOR[2], COLOR[3], 1)
 		if look == "flat" then
-			bar.spark:SetTexture(WHITE); bar.spark:SetVertexColor(1, 1, 1, 0.5)
+			bar.spark:SetTexture(WHITE); bar.spark:SetVertexColor(1, 0.95, 0.85, 0.85)
 		else
 			bar.spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
 		end
+		-- the glow at the fill's end, under the line (Place sizes and turns it)
+		bar.bloom = sb:CreateTexture(nil, "ARTWORK", nil, 1)
+		bar.bloomAhead = sb:CreateTexture(nil, "ARTWORK", nil, 1)
+		bar.bloom:SetBlendMode("ADD"); bar.bloomAhead:SetBlendMode("ADD")
 		local edge = look == "flat" and { 0, 0, 0, 1 } or { 0.55, 0.55, 0.55, 1 }
-		for _, side in ipairs({ { "TOPLEFT", "TOPRIGHT", true }, { "BOTTOMLEFT", "BOTTOMRIGHT", true },
-			{ "TOPLEFT", "BOTTOMLEFT", false }, { "TOPRIGHT", "BOTTOMRIGHT", false } }) do
+		for _, side in ipairs(SIDES) do
 			local e = top:CreateTexture(nil, "ARTWORK")
 			e:SetColorTexture(edge[1], edge[2], edge[3], edge[4])
 			e:SetPoint(side[1]); e:SetPoint(side[2])
 			if side[3] then e:SetHeight(1) else e:SetWidth(1) end
 		end
-		-- full: the edge lights up in the fill's colour
-		bar.full:SetPoint("TOPLEFT", -2, 2); bar.full:SetPoint("BOTTOMRIGHT", 2, -2)
-		bar.full:SetColorTexture(COLOR[1], COLOR[2], COLOR[3], 0.45)
-		bar.full:SetDrawLayer("BACKGROUND", -1)
-		bar.full:SetParent(bar)
+		-- full: the edge lights up in the fill's colour, made lighter. 2px, over the 1px edge and
+		-- the fill's rim, so it stays inside the bar (until 95 it was a glow 2px round the bar)
+		bar.full:Hide()
+		local lit = CreateFrame("Frame", nil, top)
+		lit:SetAllPoints()
+		local r, g, b = (COLOR[1] + 1) / 2, (COLOR[2] + 1) / 2, (COLOR[3] + 1) / 2
+		for _, side in ipairs(SIDES) do
+			local e = lit:CreateTexture(nil, "OVERLAY")
+			e:SetColorTexture(r, g, b, 1)
+			e:SetPoint(side[1]); e:SetPoint(side[2])
+			if side[3] then e:SetHeight(2) else e:SetWidth(2) end
+		end
+		bar.full = lit
 		bar.text:SetFont(look == "flat" and lib.FONTS.arialn or lib.FONTS.friz, 11, "OUTLINE")
 	end
 

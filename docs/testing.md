@@ -141,7 +141,7 @@ local probs = L.Problems(frame, { frames = blocks, truncates = { [nameText] = tr
 local l, r, t, b = L.Rect(region, frame) -- relative to frame's top left, y up
 ```
 
-`L.Problems` reports anything shown that sits outside the root, two shown texts on top of each other, a text cut or wrapped past its box (unless listed in `truncates`) and two of `frames` overlapping. `L.CheckPages` also wants a switch's label on one line, the page's controls apart, and measures again for every skin and power-bar look (their notes change). Every addon has `tests/layout.scenario.lua` with every DoT known. These are estimates: in game, a dev copy's options window still measures the real thing ("layout: page ... runs N px past its bottom").
+`L.Problems` reports anything shown that sits outside the root, two shown texts on top of each other, a text cut or wrapped past its box (unless listed in `truncates`) and two of `frames` overlapping. `L.CheckPages` also wants a switch's label on one line, the page's controls apart, and measures again for every skin and power-bar look (their notes change). Every addon has `tests/layout.scenario.lua` with every DoT known. `L.Outside(root)` (since 95) lists every shown texture and frame drawn outside the root's box, exact and without slack, leaving out what a clipping frame (`SetClipsChildren`) cuts off; Ragebound's `tests/ragebar.scenario.lua` uses it on the power bar in every look, lying and upright. These are estimates: in game, a dev copy's options window still measures the real thing ("layout: page ... runs N px past its bottom").
 
 ## tools/sync-libbound.sh
 
