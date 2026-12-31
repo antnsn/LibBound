@@ -20,7 +20,7 @@
 --   stats = false,                        -- optional: no stats panel beside the character sheet (Stats.lua)
 -- }
 -- Returns true when the addon should load nothing (wrong class): its files then return early.
-local MAJOR, MINOR = "LibBound-1.0", 97
+local MAJOR, MINOR = "LibBound-1.0", 98
 local lib = LibStub:NewLibrary(MAJOR, MINOR)
 -- the other files of this copy install themselves only when this copy won (a newer or the
 -- first one); BuffTimer.lua, the last file, clears the flag
@@ -192,6 +192,7 @@ function lib:NewAddon(addonName, ns, cfg)
 
 	lib.InstallMovers(ns)
 	lib.InstallOverlays(ns)
+	lib.InstallReminders(ns) -- before the parts that add a reminder (Reminders.lua)
 	-- buffKey = false: the addon has its own (Lightbound's blessings); no shared key, no Extras section
 	if lib.InstallBuffKey and cfg.buffKey ~= false then lib.InstallBuffKey(ns) end
 	if lib.InstallCarrot and cfg.carrot ~= false then lib.InstallCarrot(ns) end

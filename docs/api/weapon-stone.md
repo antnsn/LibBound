@@ -42,6 +42,7 @@ The best item the player's level allows is picked (the item lists are in `lib.WE
 | --- | --- | --- |
 | `stone` | `false` | the card on or off |
 | `stKind` | `"Stone"` | `"Stone"`, `"Wizard Oil"` or `"Mana Oil"` (only `"Stone"` counts without `oils`) |
+| `stoneWhen` | `"always"` | when the card may show ([Reminders](reminders.html), since 98) |
 | `stPoint` | right of the screen centre | the card's place |
 
 ## Functions

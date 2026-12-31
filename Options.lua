@@ -2,7 +2,7 @@
 -- Lightbound's Options.lua. Addons add pages with
 --   ns.optionPages[#ns.optionPages + 1] = function(UI) local p = UI.NewPage("Title", "sub") ... end
 -- Widgets return (widget, height); add the height with p:Add(h). UI.CONTENT_W is the usable width.
--- LibBound adds the shared pages itself: "Extras" (buff key, Well Rested, Well Fed,
+-- LibBound adds the shared pages itself: "Reminders" (Reminders.lua, since 98), "Extras" (buff key, Well Rested, Well Fed,
 -- Carrot on a Stick, then the addon's own extras), "Procs" (ProcWatch.lua), "Stats" (Stats.lua), "Group" (who buffs the group, only for an addon
 -- whose group buffs have assignment slots) and "Skin" (the skin, explanations, the minimap button). lib.InstallOptions(ns, { header = "Mage helper", launcher = "one line for Settings",
 --   extras = function(UI, page, width) end, -- more sections on the Extras page
@@ -725,6 +725,7 @@ function lib.InstallOptions(ns, cfg)
 		local sl = Tex(side, "ARTWORK", C.border); sl:SetPoint("TOPRIGHT"); sl:SetPoint("BOTTOMRIGHT"); sl:SetWidth(1)
 
 		for _, build in ipairs(ns.optionPages) do build(UI) end
+		ns.RemindersPage(UI) -- "Reminders" (and "Warning time"): Reminders.lua, since 98
 		BuildExtras()
 		-- "Procs": the buffs the addon watches (ProcWatch.lua), on a page of their own
 		-- (and the abilities that light up when usable, ReactiveWatch.lua)

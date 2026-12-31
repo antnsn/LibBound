@@ -52,6 +52,7 @@ function lib.InstallWeaponStone(ns, cfg)
 	for k, v in pairs(lib.WEAPON_STONE_DEFAULTS) do
 		if ns.defaults[k] == nil then ns.defaults[k] = v end
 	end
+	ns.AddReminder("stone", cfg.oils and "Weapon stone or oil" or "Weapon stone") -- stoneWhen (Reminders.lua, 98)
 	local ITEMS = lib.WEAPON_ITEMS
 
 	local function Count(id)
@@ -132,7 +133,7 @@ function lib.InstallWeaponStone(ns, cfg)
 			if not InCombatLockdown() then overlay:Sync(nil) end
 			return
 		end
-		local list = ns.db.stone and not ns.InCombat() and ns.StoneKind()
+		local list = ns.db.stone and ns.ShowWhen("stone") and not ns.InCombat() and ns.StoneKind()
 		local show, use, macro = false, nil, nil
 		if list and Enchanted() == false then
 			show = true

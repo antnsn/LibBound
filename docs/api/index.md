@@ -20,6 +20,7 @@ Two kinds of names:
 | [Core](core.html) | `Core.lua` | `Bound:NewAddon`, `ns.Print`, `ns.ReadPlayerBuffs`, `ns.MakeMovable`, `ns.Guard`, `ns.Refresh`, slash commands |
 | [Cards](cards.html) | `Card.lua` | `ns.MakeCard` and the card methods |
 | [Buff timers](buff-timers.html) | `BuffTimer.lua` | `Bound.InstallBuffTimers`, `ns.MakeBuffTimer` |
+| [Reminders](reminders.html) | `Reminders.lua` | `ns.AddReminder`, `ns.ShowWhen`; buff timers add their own |
 | [Overlays](overlays.html) | `Core.lua` | `ns.CastOverlay`, `overlay:Sync` |
 | [Options](options.html) | `Options.lua` | `Bound.InstallOptions`, `ns.optionPages`, the `UI` widgets |
 | [Skins](skins.html) | `Skin.lua` | `Bound.InstallSkin`, `ns.UI` |

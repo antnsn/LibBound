@@ -55,6 +55,7 @@ The header comment:
 --   duration  seconds a cast lasts until the buff has been seen once
 --   combat    optional (since 97): false keeps it out of the buff key's combat casts
 --   ready     optional function -> false to keep the card from glowing
+--   warnTime  optional { min, max, step } in minutes: a warning time slider on the Reminders page (since 98)
 --   art       optional painting { size, file, loop = { file, cols, rows, frames, duration } } (since 54)
 ```
 
@@ -87,6 +88,7 @@ The code also reads `cfg.title`: a string or a function returning one, set as th
 | `thornsIcon` | boolean | Show the countdown card. |
 | `thornsKeep` | boolean | Keep following the buff after it is gone: the "has run out" card and one reminder. |
 | `thornsCombat` | boolean | Optional. Only in combat: the card and warnings show only during a fight, and the out-of-combat reminder is off. For a buff cast in the fight (Battle Shout). Unset counts as off. |
+| `thornsWhen` | string | Since 98, set to `"always"` by LibBound: when it may show. See [Reminders](reminders.html). |
 | `thornsPoint` (the `point` key) | point table | The card's position. |
 
 ### What the player sees
