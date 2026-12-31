@@ -10,6 +10,8 @@
 --   ns.groupBuffs[#ns.groupBuffs + 1] = { list = { spell IDs, lowest rank first },
 --     names = function() return { aura names that count, e.g. the Prayer version } end,
 --     enabled = function() return true end,  -- optional
+--     key = "fortitude",  -- optional (LibBound 98): left out while this reminder's Show when choice
+--       (Reminders.lua, <key>When) says no; as with enabled, a slot you own is on anyway
 --     levels = { 1, 12, 24, 36, 48, 60 },  -- optional: each rank's spell level (as list): a rank
 --       goes only on someone at most 10 levels below it, so a low member gets the best rank they can
 --       take (cast by spell ID); without levels the best rank always
@@ -136,12 +138,14 @@ function lib.InstallBuffKey(ns)
 	end
 
 	-- the buff's aura names that count (the spell and e.g. its Prayer version), or nil when off or
-	-- when another live caster owns its slot (Assign.lua); one you own is on whatever its toggle says
+	-- when another live caster owns its slot (Assign.lua); one you own is on whatever its toggle
+	-- and its Show when choice (g.key, Reminders.lua) say
 	local function Wanted(g)
 		local owner, mine
 		if g.slot and lib.AssignOwner then owner, mine = lib.AssignOwner(g.slot) end
 		if owner and not mine then return nil end
-		local id = (mine or not g.enabled or g.enabled()) and ns.BestRank(g.list)
+		local on = (not g.enabled or g.enabled()) and (not g.key or ns.ShowWhen(g.key))
+		local id = (mine or on) and ns.BestRank(g.list)
 		local spell = id and ns.SpellName(id)
 		if not spell then return nil end
 		local names = {}

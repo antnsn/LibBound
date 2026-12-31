@@ -45,13 +45,15 @@ Call it last, after every file has added its pages. It defines `ns.ToggleOptions
 
 - 760 x 620, named `<Addon>Options`, strata `DIALOG`, movable by its header, closed by Escape.
 - Header: the logo (`Logo64`, through `ns.SetEmblem`), `cfg.header`, the version from the `.toc`.
-- Sidebar: one button per page, in this order: the addon's pages (`ns.optionPages`), then **Extras**, then **Skin**.
+- Sidebar: one button per page, in this order: the addon's pages (`ns.optionPages`), then **Reminders** (since 98), **Extras**, the other shared pages, and **Skin** last.
 - Footer: **Unlock frames** / **Lock frames**, **Reset positions** (a quiet text button since 63: the first click says *Click again to reset*, a second click within 4 seconds resets) and a hint. **Unlock frames** hides the window while the frames are unlocked; locking them (the grid bar's Lock, `/<slash> lock`) brings it back. Since LibBound 47; before, closing the window locked them.
 - The skin's crest in the corner, or the faint emblem when the skin has no crest.
 - The last page shown is saved in `ns.db.optionsPage`.
 - On every open, every control's `Sync` runs, so widgets show the current settings.
 
 ### The shared pages
+
+**Reminders** (since 98): when each buff reminder may show, and warning time sliders. See [Reminders](reminders.html).
 
 **Extras** ("Levelling helpers."):
 

@@ -5,7 +5,7 @@
 -- the features you ticked that it doesn't have. Every Bound addon gets it (Bound:NewAddon); an addon
 -- turns it off with { camp = false }. The settings page "Camp" follows Extras; an addon that wants
 -- the section on a page of its own sets { campPage = false } and calls ns.CampOptions(page, UI).
--- Settings: the camp* timer keys, campMissing (say what's missing), campWant = { [feature] = true }.
+-- Settings: the camp* timer keys, campMissing (say what's missing), campWhen (Reminders.lua: both wait), campWant = { [feature] = true }.
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
 
@@ -101,7 +101,7 @@ function lib.InstallCamp(ns)
 	end
 
 	local function Check()
-		if not ns.db or not ns.db.camp or not ns.db.campMissing or ns.InCombat() then return end
+		if not ns.db or not ns.db.camp or not ns.db.campMissing or not ns.ShowWhen("camp") or ns.InCombat() then return end
 		local missing, key = ns.CampMissing()
 		if not missing then lastKey = nil; return end
 		if key == lastKey then return end

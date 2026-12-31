@@ -32,6 +32,11 @@
 --             painting alone, moving while it can be cast). Icon and painting share their own frame
 --             (<frameName>Icon, position battleShoutIconPoint for battleShoutPoint) with the status under it.
 --             ns.BuffLookOption(p, UI, key) adds the choice to an options page.
+--   warnTime  optional (since 98): { min, max, step } in minutes: a "Warn with time left" slider for
+--             <key>Minutes on the Reminders page; a saved value outside it moves to its nearest end
+--   shared    LibBound's own timers: listed after the addon's on the Reminders page (since 98)
+-- Setting <key>When (since 98, Reminders.lua, every timer): "always", "group" (party or raid) or
+-- "noraid". While it says no: no card, no warning, no "is gone", no buff key cast.
 -- Shared settings quietMounted and quietResting (since 55): every buff card and its warnings wait
 -- while you ride, or while you are in a city or inn (resting); the group card too (BuffKey.lua).
 -- ns.BuffsAway() says whether that is now.
@@ -141,6 +146,7 @@ function lib.InstallBuffTimers(ns)
 		timers[cfg.key] = M
 		order[#order + 1] = M
 		local key = cfg.key
+		ns.AddReminder(key, cfg.label, { shared = cfg.shared, warnTime = cfg.warnTime })
 		local card, overlay
 		local compact, compactOverlay -- the icon or painting alone (cfg.art)
 		-- the icon frame's position: <point minus "Point">IconPoint (ends in Point: Reset positions knows it)
@@ -171,7 +177,8 @@ function lib.InstallBuffTimers(ns)
 			end
 			return n
 		end
-		local function Active() return not cfg.active or cfg.active() end
+		-- in use now: learned, and its Show when choice allows it
+		local function Active() return (not cfg.active or cfg.active()) and ns.ShowWhen(key) end
 		local function CombatOnly() return ns.db[key .. "Combat"] and true or false end
 		local function Quiet() return (CombatOnly() and not ns.InCombat()) or ns.BuffsAway() end
 		-- an error or an answer it can't read counts as ready: the glow then shows, as before
@@ -299,7 +306,7 @@ function lib.InstallBuffTimers(ns)
 				if b.icon then buffIcon = b.icon end
 				if b.duration and b.duration > 0 then lastDuration = b.duration end
 			elseif not hidden and GetTime() >= quietUntil then
-				if had and cfg.sayGone and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
+				if had and cfg.sayGone and Active() and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
 					if ns.BuffsAway() then goneLater = true -- riding or in town: say it when that ends
 					elseif not Quiet() then Notify(cfg.label .. " is gone") end
 				end
@@ -308,7 +315,7 @@ function lib.InstallBuffTimers(ns)
 			if goneLater and not ns.BuffsAway() then
 				goneLater = false
 				-- the same conditions as when it came: still wanted, not followed by Keep, alive
-				if missing and not Quiet() and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
+				if missing and Active() and not Quiet() and ns.db[key] and not ns.db[key .. "Keep"] and not UnitIsDeadOrGhost("player") then
 					Notify(cfg.label .. " is gone")
 				end
 			end
@@ -357,6 +364,11 @@ function lib.InstallBuffTimers(ns)
 		end
 
 		function M:Init()
+			local w = cfg.warnTime
+			if w then -- set by hand, or from before there was a slider
+				local v = tonumber(ns.db[key .. "Minutes"]) or ns.defaults[key .. "Minutes"] or w.min
+				ns.db[key .. "Minutes"] = math.max(w.min, math.min(w.max, math.floor(v / w.step + 0.5) * w.step))
+			end
 			local f = CreateFrame("Frame")
 			for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "SPELLS_CHANGED" }) do
 				f:RegisterEvent(e)
@@ -437,14 +449,14 @@ function lib.InstallBuffTimers(ns)
 	ns.buffTimers = timers
 
 	local name = ns.addonName
-	ns.MakeBuffTimer({ key = "wellRested", names = { "Well-Rested" }, spellID = 429959, icon = 132802, label = "Well-Rested",
+	ns.MakeBuffTimer({ key = "wellRested", shared = true, names = { "Well-Rested" }, spellID = 429959, icon = 132802, label = "Well-Rested",
 		point = "wrPoint", frameName = name .. "WellRestedFrame",
 		explain = "Sleeping in a Cozy Sleeping Bag gives Well-Rested: more experience for a while." })
-	ns.MakeBuffTimer({ key = "wellFed", names = { "Well Fed" }, icon = 136000, sayGone = true, label = "Well Fed",
+	ns.MakeBuffTimer({ key = "wellFed", shared = true, names = { "Well Fed" }, icon = 136000, sayGone = true, label = "Well Fed",
 		point = "wfPoint", frameName = name .. "WellFedFrame",
 		explain = "Eating buff food gives Well Fed: better stats, and on Forever more experience too." })
 	if ns.cfg.camp ~= false then -- NewAddon { camp = false }: no Camp Benefits at all
-		ns.MakeBuffTimer({ key = "camp", names = { "Camp Benefits" }, spellID = 1229741, icon = 135805, sayGone = true,
+		ns.MakeBuffTimer({ key = "camp", shared = true, names = { "Camp Benefits" }, spellID = 1229741, icon = 135805, sayGone = true,
 			label = "Camp Benefits", point = "cpPoint", frameName = name .. "CampFrame",
 			explain = "Sitting or crafting by a campfire for a minute gives Camp Benefits: the bonuses of the camp features around it." })
 	end

@@ -8,6 +8,7 @@
 	<Script file="Skin.lua"/>
 	<Script file="Card.lua"/>
 	<Script file="Options.lua"/>
+	<Script file="Reminders.lua"/>
 	<Script file="Minimap.lua"/>
 	<Script file="Travel.lua"/>
 	<Script file="Carrot.lua"/>

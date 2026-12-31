@@ -29,6 +29,7 @@ Ticked by default: Camp Tent, Camp Chair, First Aid Kit and Fish Bowl for every 
 | --- | --- | --- |
 | `camp`, `campMinutes`, `campSound`, `campIcon`, `campKeep`, `cpPoint` | on, 3, on, on, off | the timer (buff timer keys) |
 | `campMissing` | `true` | the chat line |
+| `campWhen` | `"always"` | when the card, the warning and the chat line may come ([Reminders](reminders.html), since 98) |
 | `campWant` | per class | `{ [feature key] = true/false }` |
 
 ## Functions
