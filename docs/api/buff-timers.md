@@ -51,7 +51,9 @@ The header comment:
 --   goneText  status text when it is missing (default "Buff has run out"), or a function returning it
 --   active    optional function -> false to hide the timer entirely (spell not known yet)
 --   castIDs   optional spell IDs: casting one restarts the timer
+--   keyIDs    optional spell IDs (since 97): as castIDs, but only right after a buff key press in combat
 --   duration  seconds a cast lasts until the buff has been seen once
+--   combat    optional (since 97): false keeps it out of the buff key's combat casts
 --   ready     optional function -> false to keep the card from glowing
 --   art       optional painting { size, file, loop = { file, cols, rows, frames, duration } } (since 54)
 ```
@@ -63,7 +65,11 @@ Icon and painting live in their own movable frame, `<frameName>Icon` at `<point 
 card's position), with the status line under it and its own cast overlay. `ns.BuffLookOption(p, UI, key)`
 adds a **Look** choice (Card, Default, Painted) to an options page; a switch applies at once.
 
-`castIDs` exists because Forever hides buffs from addons in combat: a buff cast mid-fight is only seen through `UNIT_SPELLCAST_SUCCEEDED`. The timer then runs for the buff's real duration from the last time it was read, or `duration` until then. A spell ID the addon can't read is ignored. `ready` errors and unreadable answers count as ready, so the glow shows rather than hides.
+`castIDs` exists because Forever hides buffs from addons in combat: a buff cast mid-fight is only seen through `UNIT_SPELLCAST_SUCCEEDED`. The timer then runs for the buff's real duration from the last time it was read, or `duration` until then. A spell ID the addon can't read is ignored.
+
+Both `castIDs` and `keyIDs` may be a function returning the list (LibBound 97 and later), for a timer whose buff is a setting: Stormbound returns only the IDs of the shield it tracks.
+
+Use `castIDs` for a buff that only ever goes on the player (Inner Fire, Battle Shout). For one that can go on someone else (Power Word: Fortitude, Mark of the Wild) use `keyIDs` (LibBound 97 and later): the cast event does not say who was buffed, so such a cast counts only within 1 second of a cast the [buff key](buff-key.html) sent in combat (`ns.buffKeyCastAt`), where the key casts it on the player. The window is shorter than the global cooldown, and it is used up by the cast it is matched with. A timer with a `cast` is one of the buff key's combat casts unless `combat = false`; `M.CombatCast()` returns what the key needs (the spell, whether it is wanted, whether it only goes on the player). `ready` errors and unreadable answers count as ready, so the glow shows rather than hides.
 
 The code also reads `cfg.title`: a string or a function returning one, set as the card's title on every update. Without it the title is `label`.
 

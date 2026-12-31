@@ -1,5 +1,5 @@
--- LibBound buff key: one key (set on the Extras page) that casts the next thing needed, out of
--- combat. First a group version (a Prayer, below) when enough of one group need it, then the top card that has something to cast (your own buffs, a pet to call, water to
+-- LibBound buff key: one key (set on the Extras page) that casts the next thing needed. Out of
+-- combat: first a group version (a Prayer, below) when enough of one group need it, then the top card that has something to cast (your own buffs, a pet to call, water to
 -- conjure: what each card's click would do), then a group buff (ns.groupBuffs) on the next party
 -- or raid member in range who is missing it or about to lose it.
 -- The rule for cards: a shown cast overlay means "cast this now" (buff timers offer the cast only
@@ -23,9 +23,27 @@
 --   ns.buffKeyIdle = function() return "/cast ..." end  -- optional (LibBound 59): what a press casts
 --     when nothing above applies (Packbound: swap between a travel aspect and a fighting one); nil
 --     or "" for nothing. Called out of combat only, like the rest.
+-- In combat (LibBound 97) the key casts your own buffs on you, one per press: every buff timer
+-- (BuffTimer.lua) that has a cast, is turned on and is learned. The button can't be changed in a
+-- fight, so the list is made out of combat, twice a second, as one macro:
+--   /castsequence [@player] reset=combat Inner Fire, Power Word: Fortitude, Divine Spirit
+-- (one buff: /cast [@player] Inner Fire). First the buffs that were missing or inside their warning
+-- time when last seen, then the ones that only go on you, then the rest; the timers' order within
+-- each. [@player] keeps a group buff off your target. The sequence starts again after the fight and
+-- after its last spell. A cast the game refuses (not enough mana, a stronger buff already on you)
+-- does not move it on: the same spell is tried again on the next press.
+--   ns.combatBuffs[#ns.combatBuffs + 1] = function() return "Rockbiter Weapon", true, true end
+--     -- optional (LibBound 97): one more combat cast that is not a buff timer: the spell (nil for
+--     none now), whether it is wanted (missing: goes first), whether it only ever goes on you
+--   ns.buffKeyCombatIf = "noform"  -- optional (LibBound 97): one more macro condition for the combat
+--     casts, next to @player (Dreambound: not in a form, so a press never takes a bear out of it)
 --   ns.buffKeyCombat = function() return "/cast !Aspect of the Hawk" end  -- optional (LibBound 59): a
---     macro the key runs in combat instead of nothing (Packbound: the fighting aspect). Read out of
---     combat and kept for the next fight; it must be safe to press again and again.
+--     macro the key runs in combat instead of the buffs above (Packbound: the fighting aspect), while
+--     it returns one; nil or "" for the buffs. Read out of combat and kept for the next fight; it must
+--     be safe to press again and again.
+--   ns.buffKeyCastAt: GetTime() of the last cast a press in combat sent (UNIT_SPELLCAST_SENT right
+--     after the press; cleared when that cast fails). A buff timer's keyIDs (a buff that can also go
+--     on others) count a cast only right after it: the key cast it on you.
 -- An addon with its own buff key turns this one off: Bound:NewAddon(name, ns, { buffKey = false, ... }).
 local lib = LibStub("LibBound-1.0")
 if not lib or not lib.installing then return end -- this copy lost to a newer one (Core.lua)
@@ -35,6 +53,7 @@ local RESTRICTED = _G.PP_RESTRICTED or "<restricted>" -- a hidden aura name (as 
 
 function lib.InstallBuffKey(ns)
 	ns.groupBuffs = ns.groupBuffs or {}
+	ns.combatBuffs = ns.combatBuffs or {}
 	-- /<slash> assign (Assign.lua): who buffs the group; only says something when a buff has a slot
 	if lib.AssignCommand and ns.cfg then
 		ns.cfg.commands = ns.cfg.commands or {}
@@ -244,6 +263,40 @@ function lib.InstallBuffKey(ns)
 		card:Show()
 	end
 
+	-- what the key casts in combat: the addon's own macro (ns.buffKeyCombat) while it gives one, else
+	-- your own buffs (buff timers with a cast, and ns.combatBuffs), one per press
+	local MACRO_MAX = 255 -- a macro's length: buffs that don't fit are left out
+	local function CombatMacro()
+		if ns.buffKeyCombat then
+			local ok, cm = pcall(ns.buffKeyCombat)
+			if ok and type(cm) == "string" and cm ~= "" then return cm end
+		end
+		local found, seen = {}, {}
+		local function Add(ok, spell, wanted, own)
+			if not ok or type(spell) ~= "string" or spell == "" or seen[spell] then return end
+			seen[spell] = true
+			found[#found + 1] = { spell = spell, rank = wanted and 0 or (own and 1 or 2), i = #found + 1 }
+		end
+		for _, t in ipairs(ns.buffTimerList or {}) do
+			if t.CombatCast then Add(pcall(t.CombatCast)) end
+		end
+		for _, fn in ipairs(ns.combatBuffs or {}) do Add(pcall(fn)) end
+		if #found == 0 then return "" end
+		table.sort(found, function(a, b)
+			if a.rank ~= b.rank then return a.rank < b.rank end
+			return a.i < b.i
+		end)
+		local on = "[@player" .. (type(ns.buffKeyCombatIf) == "string" and ns.buffKeyCombatIf ~= "" and ("," .. ns.buffKeyCombatIf) or "") .. "]"
+		if #found == 1 then return "/cast " .. on .. " " .. found[1].spell end
+		local macro = "/castsequence " .. on .. " reset=combat " .. found[1].spell
+		for i = 2, #found do
+			local longer = macro .. ", " .. found[i].spell
+			if #longer > MACRO_MAX then break end
+			macro = longer
+		end
+		return macro
+	end
+
 	function M:Update()
 		UpdateCard()
 		if not btn or InCombatLockdown() then return end
@@ -257,7 +310,7 @@ function lib.InstallBuffKey(ns)
 		Set("macrotext", kind == "macro" and what or "")
 		Set("spell", kind == "spell" and what.spell or nil)
 		Set("unit", kind == "spell" and what.unit or nil)
-		local cok, cm = pcall(function() return ns.buffKeyCombat and ns.buffKeyCombat() end)
+		local cok, cm = pcall(CombatMacro)
 		Set("combatmacro", cok and type(cm) == "string" and cm or "")
 	end
 
@@ -290,6 +343,33 @@ function lib.InstallBuffKey(ns)
 		]])
 		RegisterStateDriver(btn, "boundcombat", "[combat] 1; 0")
 		btn:SetAttribute("macrotext", "")
+		-- ns.buffKeyCastAt, for the timers' keyIDs (BuffTimer.lua): when a press in combat sent a cast.
+		-- A press the game refuses on the spot (global cooldown, no mana) sends nothing, so a cast by
+		-- hand after it is not taken for the key's; a cast that fails after it was sent clears it.
+		local pressedAt
+		btn:SetScript("PreClick", function(_, _, down)
+			local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+			if (down and not useDown) or (not down and useDown) then return end -- the phase that doesn't act
+			pressedAt = InCombatLockdown() and GetTime() or nil
+		end)
+		local sent = CreateFrame("Frame")
+		for _, e in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED" }) do
+			pcall(sent.RegisterEvent, sent, e)
+		end
+		local sentCast -- the key's cast (its cast ID), when the game lets us read it
+		sent:SetScript("OnEvent", function(_, event, unit, a, b)
+			if IsSecret(unit) or unit ~= "player" then return end
+			if event == "UNIT_SPELLCAST_SENT" then -- unit, target, cast ID, spell ID
+				if pressedAt and GetTime() - pressedAt <= 0.2 then
+					ns.buffKeyCastAt = GetTime()
+					sentCast = Clean(b)
+				end
+				pressedAt = nil
+			else -- failed or interrupted (unit, cast ID, spell ID): the key's cast, or one we can't tell apart
+				local cast = Clean(a)
+				if not (sentCast and cast and cast ~= sentCast) then ns.buffKeyCastAt = nil end
+			end
+		end)
 		btn:SetScript("PostClick", function(self, _, down)
 			local useDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
 			if (down and not useDown) or (not down and useDown) then return end -- the phase that didn't act

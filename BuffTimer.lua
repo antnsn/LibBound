@@ -16,8 +16,15 @@
 --   goneText  status text when it is missing (default "Buff has run out"), or a function returning it
 --   active    optional function -> false to hide the timer entirely (spell not known yet)
 --   castIDs   optional spell IDs: casting one restarts the timer. Buffs can't be read in combat on
---             Forever, so this is how a buff cast mid-fight is seen
+--             Forever, so this is how a buff cast mid-fight is seen. Since 97 castIDs and keyIDs may
+--             also be a function returning the list (Stormbound: only the shield that is tracked)
+--   keyIDs    optional spell IDs (since 97), for a buff that can also go on someone else (Power Word:
+--             Fortitude): a cast of one counts only within a second of a cast the buff key sent in
+--             combat (ns.buffKeyCastAt), where the key casts it on you. Any other cast of it may be
+--             on another player.
 --   duration  seconds a cast lasts until the buff has been seen once (its real duration wins)
+--   combat    optional (since 97): false keeps a timer with a cast out of the buff key's combat
+--             casts (BuffKey.lua). Every other timer with a cast, turned on and learned, is in them.
 --   ready     optional function -> false to keep the card from glowing (not enough rage yet)
 --   art       optional (since 54): a painting, { size = 56, file = still, loop = { file, cols, rows,
 --             frames, duration } }. The player then picks the look (<key>Look): "card" (the card,
@@ -110,6 +117,8 @@ end
 
 function lib.InstallBuffTimers(ns)
 	local timers = {}
+	local order = {} -- the timers as they were made: the order of the buff key's combat casts
+	ns.buffTimerList = order
 
 	-- riding or in town: buff reminders wait (the player's choice; both off by default)
 	function ns.BuffsAway()
@@ -130,6 +139,7 @@ function lib.InstallBuffTimers(ns)
 		local M = {}
 		ns.modules[#ns.modules + 1] = M
 		timers[cfg.key] = M
+		order[#order + 1] = M
 		local key = cfg.key
 		local card, overlay
 		local compact, compactOverlay -- the icon or painting alone (cfg.art)
@@ -305,17 +315,45 @@ function lib.InstallBuffTimers(ns)
 			Check()
 		end
 
-		-- a cast of the buff (castIDs): up again for its duration, even when buffs can't be read
+		-- a cast of the buff (castIDs): up again for its duration, even when buffs can't be read.
+		-- keyIDs count only right after a press of the buff key in combat (BuffKey.lua: on you).
+		-- The window is shorter than the global cooldown, so a second cast (by hand, on someone else)
+		-- can't fall inside it, and a press is used up by the cast it is matched with.
+		local KEY_WINDOW = 1 -- seconds from the key's cast being sent to its success
+		-- castIDs and keyIDs: a list, or a function returning one (which buff is tracked is a setting)
+		local function IDs(v)
+			if type(v) == "function" then
+				local ok, list = pcall(v)
+				v = ok and list or nil
+			end
+			return type(v) == "table" and v or {}
+		end
 		local function Cast(spellID)
 			if IsSecret(spellID) or type(spellID) ~= "number" or not lastDuration then return end
-			for _, id in ipairs(cfg.castIDs) do
-				if id == spellID then
-					had, missing, reminded, warned = true, false, false, false
-					expires = GetTime() + lastDuration
-					Check()
-					return
+			local byKey = ns.buffKeyCastAt and GetTime() - ns.buffKeyCastAt <= KEY_WINDOW
+			for n, list in ipairs({ IDs(cfg.castIDs), byKey and IDs(cfg.keyIDs) or {} }) do
+				for _, id in ipairs(list) do
+					if id == spellID then
+						if n == 2 then ns.buffKeyCastAt = nil end -- one press, one cast
+						had, missing, reminded, warned = true, false, false, false
+						expires = GetTime() + lastDuration
+						Check()
+						return
+					end
 				end
 			end
+		end
+
+		-- for the buff key's combat casts (BuffKey.lua): the spell to cast on you, whether the buff
+		-- is missing or inside its warning time, and whether it only ever goes on you; nil when the
+		-- timer is off, not learned, has no cast, or opted out (cfg.combat = false)
+		function M.CombatCast()
+			if cfg.combat == false or not cfg.cast or not ns.db[key] or not Active() then return nil end
+			local spell = cfg.cast()
+			if type(spell) ~= "string" or spell == "" then return nil end
+			local left = expires and (expires - GetTime())
+			local wanted = missing or (left ~= nil and left <= (tonumber(ns.db[key .. "Minutes"]) or 0) * 60)
+			return spell, wanted and true or false, #IDs(cfg.keyIDs) == 0
 		end
 
 		function M:Init()
@@ -327,7 +365,7 @@ function lib.InstallBuffTimers(ns)
 			pcall(f.RegisterEvent, f, "PLAYER_MOUNT_DISPLAY_CHANGED")
 			pcall(f.RegisterEvent, f, "PLAYER_UPDATE_RESTING")
 			f:RegisterUnitEvent("UNIT_AURA", "player")
-			if cfg.castIDs then f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player") end
+			if cfg.castIDs or cfg.keyIDs then f:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player") end
 			if cfg.ready then f:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player") end
 			f:RegisterEvent("PLAYER_UNGHOST"); f:RegisterEvent("PLAYER_ALIVE")
 			f:SetScript("OnEvent", function(_, event, _, _, spellID)
