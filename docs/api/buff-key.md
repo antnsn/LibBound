@@ -42,7 +42,27 @@ Each press casts one spell, the first that applies:
 
 3. **The idle cast** (LibBound 59 and later). When neither applies and the addon set `ns.buffKeyIdle`, the macro text it returns. Packbound uses it to swap between Aspect of the Cheetah (or the Pack) and the hunter's fighting aspect. Return `nil` or `""` for nothing.
 
-**In combat** the key does nothing, unless the addon set `ns.buffKeyCombat` (LibBound 59 and later): a function, read out of combat, that returns a macro the key runs in combat. Packbound returns `/cast !Aspect of the Hawk` (its fighting aspect; the `!` keeps a press from turning it off). It must be safe to press again and again.
+### In combat
+
+**In combat** (LibBound 97 and later) the key casts the player's own buffs on the player, one per press. The secure button can't be changed in a fight, so the list is made out of combat (twice a second) and put on the button as one macro:
+
+```
+/castsequence [@player] reset=combat Inner Fire, Power Word: Fortitude, Divine Spirit
+```
+
+With one buff it is `/cast [@player] Inner Fire`.
+
+- **What is in it:** every [buff timer](buff-timers.html) with a `cast` that is turned on (`ns.db[key]`) and learned (`active`), unless its config says `combat = false`. Plus what the functions in `ns.combatBuffs` return, for a cast that is not a buff timer: `function() return spellName, wanted, own end` (`nil` for none now).
+- **Order:** first the buffs that were missing or inside their warning time when last seen out of combat (`wanted`), then the ones that only go on the player (`own`: a timer without `keyIDs`), then the rest. Within each, the order the timers were made.
+- **`[@player]`** keeps a buff that can go on others off the target.
+- **`ns.buffKeyCombatIf`** (optional): one more macro condition next to `@player`. Dreambound sets `"noform"` (`[@player,noform]`), so a press in bear or cat form does nothing instead of leaving the form.
+- **`reset=combat`:** the sequence starts again when the fight ends. After its last spell it starts again too.
+- **A refused cast does not move the sequence on.** `/castsequence` only steps when the cast goes through. Not enough mana or rage, or "a more powerful spell is already active", leaves it on that spell for the next press. The order above puts the buffs you lack first for that reason.
+- **Length:** buffs that would take the macro past 255 characters are left out.
+
+The buff's card goes when the cast lands: see `castIDs` and `keyIDs` in [buff timers](buff-timers.html). `ns.buffKeyCastAt` is `GetTime()` of the last cast a press in combat sent: `UNIT_SPELLCAST_SENT` within 0.2 seconds of the press. A press the game refuses on the spot (global cooldown, not enough mana) sends nothing, and a cast that fails after it was sent clears it, so a cast by hand after a failed press is not taken for the key's.
+
+`ns.buffKeyCombat` (LibBound 59 and later) replaces all of this while it returns a macro: a function, read out of combat. Packbound returns `/cast !Aspect of the Hawk` (its fighting aspect; the `!` keeps a press from turning it off). It must be safe to press again and again. When it returns `nil` or `""`, the buffs above are used.
 
 When nothing applies, a press prints `nothing to buff right now.`
 
