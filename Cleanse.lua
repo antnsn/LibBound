@@ -342,14 +342,18 @@ function lib.InstallCleanse(ns, cfg)
 	end
 
 	-- List rows -----------------------------------------------------------------------------
+	-- Standby rows (mapped but nothing to remove) take no clicks. EnableMouse is protected like
+	-- Show/Hide (since 100: an earlier note here said it wasn't), so a fight keeps what was set before it.
+	local function Clickable(row, on)
+		if not InCombatLockdown() then row:EnableMouse(on) end
+	end
 	-- Visuals for one row; safe in combat (no Show/Hide/attribute calls).
-	-- EnableMouse is not protected, so standby rows (mapped but nothing to remove) never take clicks.
 	local function PaintRow(row, unit, d)
-		if not unit then row:SetAlpha(0); row:EnableMouse(false); row.unit = nil; return end
+		if not unit then row:SetAlpha(0); Clickable(row, false); row.unit = nil; return end
 		row.unit = unit
-		if not d then row:SetAlpha(0); row:EnableMouse(false); row.data = nil; return end
+		if not d then row:SetAlpha(0); Clickable(row, false); row.data = nil; return end
 		row.data = d
-		row:EnableMouse(not ns.unlocked)
+		Clickable(row, not ns.unlocked)
 		row.name:SetText(CleanName(UnitName(unit)) or unit)
 		row.name:SetTextColor(ClassColor(unit))
 		row.icon:SetTexture(d.icon or 136207)
