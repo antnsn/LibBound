@@ -119,6 +119,16 @@ What the Bound scenarios use from `wb`:
 
 Read the scenarios of an existing addon for more: `tests/buffkey.scenario.lua` and `tests/shots.scenario.lua` in Dreambound show how to stub what the stand-in client lacks.
 
+### What the stand-in client knows about Forever
+
+Needs wowbench 0.2.0 (`wowbench -V`; update with `cargo install --path .` in its repo). It models what was seen in game, so a scenario fails when an addon assumes otherwise. The full list, with sources, is in wowbench's `docs/forever.md`. In short:
+
+- In combat your own auras can't be read, and a call that changes a protected frame (`SetAttribute`, `Show`, `SetPoint`, `EnableMouse`, ...) fails the run, also inside a `pcall`. `SetRaidTarget` always does.
+- `wb.form(1)` puts you in a form; `GetShapeshiftForm` works in combat. `wb.press(button)` presses a secure button and returns the spell it cast, with macro conditions and `/castsequence` as in game. Prefer it over comparing macro text: a macro that looks right can still cast nothing.
+- Auras with a known ID must carry the game's name ("Intellect" for a Scroll of Intellect).
+
+**Only in game:** a new Lua file or texture needs a full restart of the client; `/reload` picks up changes to files it already knows.
+
 ### How LibBound is tested
 
 LibBound has no scenarios of its own. Its behavior is tested through the addons that embed it: a LibBound change must keep every embedding addon's scenarios green. For each addon:
@@ -141,7 +151,9 @@ local probs = L.Problems(frame, { frames = blocks, truncates = { [nameText] = tr
 local l, r, t, b = L.Rect(region, frame) -- relative to frame's top left, y up
 ```
 
-`L.Problems` reports anything shown that sits outside the root, two shown texts on top of each other, a text cut or wrapped past its box (unless listed in `truncates`) and two of `frames` overlapping. `L.CheckPages` also wants a switch's label on one line, the page's controls apart, and measures again for every skin and power-bar look (their notes change). Every addon has `tests/layout.scenario.lua` with every DoT known. `L.Outside(root)` (since 95) lists every shown texture and frame drawn outside the root's box, exact and without slack, leaving out what a clipping frame (`SetClipsChildren`) cuts off; Ragebound's `tests/ragebar.scenario.lua` uses it on the power bar in every look, lying and upright. These are estimates: in game, a dev copy's options window still measures the real thing ("layout: page ... runs N px past its bottom").
+`L.Problems` reports anything shown that sits outside the root, two shown texts on top of each other, a text cut or wrapped past its box (unless listed in `truncates`) and two of `frames` overlapping. `L.CheckPages` also wants a switch's label on one line, the page's controls apart, and measures again for every skin and power-bar look (their notes change). Every addon has `tests/layout.scenario.lua` with every DoT known. `L.CheckPages` (since 100) first plants a page that is too tall, a text that is too long, a text on a button and a text wider than its button, and fails when the measuring misses one; it also measures the window around the pages (header, sidebar, footer). Since 100 `L.Problems` reports a text lying on a control it isn't part of, a text spilling out of its button, and a text whose place can't be worked out. So `wowbench test` fails when an options page is taller than its 494 px or a text doesn't fit. Text widths are estimated from the font size and the letters, not measured.
+
+`L.Outside(root)` (since 95) lists every shown texture and frame drawn outside the root's box, exact and without slack, leaving out what a clipping frame (`SetClipsChildren`) cuts off; Ragebound's `tests/ragebar.scenario.lua` uses it on the power bar in every look, lying and upright. These are estimates: in game, a dev copy's options window still measures the real thing ("layout: page ... runs N px past its bottom").
 
 ## tools/sync-libbound.sh
 
@@ -194,6 +206,17 @@ python3 tools/make_media.py
 ```
 
 It needs Pillow.
+
+## tools/codemap.py
+
+In LibBound, one copy for every addon. Writes `docs/CODEMAP.md`: the files in load order with their functions (file and line), events and options pages, then the slash commands, the saved settings and the LibBound parts the addon uses. It isn't on this site; it is for whoever works on the code, people or agents.
+
+```bash
+python3 ../LibBound/tools/codemap.py            # from the addon's folder
+python3 ../LibBound/tools/codemap.py --check    # exit 1 when it is out of date
+```
+
+Run it after changing a `.lua` file and commit the result with the change.
 
 ## tools/crop_shots.py
 

@@ -9,6 +9,9 @@
 --   L.Problems(root, opts) -> list of strings (empty: fits); L.Rect(region, root) -> l, r, t, b
 --   L.Outside(root) -> list of strings: textures and frames drawn outside root's box (95)
 --   L.Pages(ns) -> { { title, used, height, problems } }, every options page shown once and measured
+--   L.Window(ns) -> list of strings: the options window around the pages: sidebar, header, footer (100)
+--   L.CheckPages(ns): all of that as checks, in every skin; first it makes sure the measuring itself
+--     still finds a page that is too tall and a text that is too long (100)
 local L = {}
 local wb = _G.wb -- the stand-in client's test API
 
@@ -97,6 +100,7 @@ end
 function Frame:GetVerticalScroll() return self.__vscroll or 0 end
 function Frame:SetVerticalScroll(v) self.__vscroll = v end
 function Frame:GetVerticalScrollRange() return 0 end
+function Frame:SetScrollChild(c) self.__scrollChild = c; c.__scrollOf = self end -- since 100: the resolver places it
 -- a frame that cuts its children off at its own box (the power bar's fill, since 95)
 function Frame:SetClipsChildren(on) self.__clips = on and true or false end
 function Frame:DoesClipChildren() return self.__clips == true end
@@ -131,7 +135,11 @@ local function Resolver(root)
 			if h == "L" then l = ax elseif h == "R" then r = ax else cx = ax end
 			if v == "T" then t = ay elseif v == "B" then b = ay else cy = ay end
 		end
-		if #pts == 0 then busy[o] = nil; cache[o] = false; return nil end
+		if o.__scrollOf then -- a scrolled list: at the top left of its scroll frame
+			local s = Rect(o.__scrollOf)
+			if s then l, t, r, b = s[1], s[3], s[1] + (o.__w or 0), s[3] - (o.__h or 0) end
+		end
+		if #pts == 0 and not l then busy[o] = nil; cache[o] = false; return nil end
 		local isText = o.__kind == "FontString"
 		local w = o.__w or 0
 		if not (l and r) then
@@ -196,6 +204,20 @@ local function Overlap(a, b)
 end
 L.Overlap = Overlap
 
+-- what a player clicks or types in
+local CONTROL = { Button = true, CheckButton = true, Slider = true, EditBox = true }
+local function Inside(o, frame)
+	while o do if o == frame then return true end o = o.__parent end
+	return false
+end
+-- a control by its name or its first text
+local function Label(o)
+	for _, r in ipairs(o.__regions or {}) do
+		if r.__kind == "FontString" and (r.__text or "") ~= "" then return ("%s %q"):format(o.__kind, tostring(r.__text)) end
+	end
+	return Name(o)
+end
+
 -- Problems(root, opts): everything shown under root must sit inside it (opts.slack px); no two
 -- shown texts may overlap; a text with a width of its own (two anchors or SetWidth) must fit it,
 -- unless it truncates on purpose (opts.truncates[fs]); opts.frames: frames that must not overlap
@@ -203,13 +225,30 @@ L.Overlap = Overlap
 function L.Problems(root, opts)
 	opts = opts or {}
 	local edge = opts.slack or 1
-	local Rect = Resolver(root)
+	local full = Resolver(root)
 	local W, Hh = root.__w or 0, root.__h or 0
 	local out = {}
 	local texts = {}
+	-- what is in a scrolled list shows only inside it (nil: scrolled out of sight)
+	local function Rect(o)
+		local r = full(o)
+		local p = o.__parent
+		while r and p and p ~= root do
+			local s = p.__kind == "ScrollFrame" and full(p)
+			if s then
+				r = { r[1], r[2], math.min(r[3], s[3]), math.max(r[4], s[4]) }
+				if r[3] <= r[4] then return nil, true end
+			end
+			p = p.__parent
+		end
+		return r
+	end
 	for _, o in ipairs(Walk(root)) do
-		local r = Rect(o)
+		local r, away = Rect(o)
 		local empty = o.__kind == "FontString" and (o.__text or "") == ""
+		if not r and not away and not empty and o.__kind == "FontString" and not (opts.skip and opts.skip[o]) then
+			out[#out + 1] = ("%s has no place that can be worked out"):format(Name(o)) -- since 100: not silently passed
+		end
 		if r and not empty and not (opts.skip and opts.skip[o]) then
 			-- art (a checkbox's texture) carries see-through padding: a few px over the edge is fine
 			local slack = o.__kind == "Texture" and math.max(edge, 5) or edge
@@ -228,6 +267,25 @@ function L.Problems(root, opts)
 						out[#out + 1] = ("%s wraps past its height"):format(Name(o))
 					end
 				end
+			end
+		end
+	end
+	-- since 100: a text on top of a control it isn't part of, and a text that spills out of its button
+	local controls = {}
+	for _, o in ipairs(Walk(root)) do
+		if CONTROL[o.__kind] and not (opts.skip and opts.skip[o]) then
+			local r = Rect(o)
+			-- a button that draws nothing is a click area over a text (a slider's typed value): meant to
+			if r and r[2] - r[1] > 0 and r[3] - r[4] > 0 and not (o.__kind == "Button" and #o.__regions + #o.__children == 0) then controls[#controls + 1] = { o = o, r = r } end
+		end
+	end
+	for _, t in ipairs(texts) do
+		for _, c in ipairs(controls) do
+			if not Inside(t.o, c.o) and Overlap(t.r, c.r) then
+				out[#out + 1] = ("%s lies on %s"):format(Name(t.o), Label(c.o))
+			elseif t.o.__parent == c.o and c.o.__kind == "Button" and not (opts.truncates and opts.truncates[t.o]) then
+				local over = math.max(c.r[1] - t.r[1], t.r[2] - c.r[2], t.r[3] - c.r[3], c.r[4] - t.r[4])
+				if over > 2 then out[#out + 1] = ("%s runs %d px out of its button"):format(Name(t.o), math.floor(over + 0.5)) end
 			end
 		end
 	end
@@ -323,6 +381,72 @@ function L.Pages(ns)
 	return out
 end
 
+-- the options window itself: its parts (header, sidebar, footer, the page) apart, and the texts and
+-- buttons of the sidebar and the footer inside them and off one another
+function L.Window(ns)
+	local opt = ns.optionsState
+	if not (opt and opt.win and opt.win:IsShown()) then ns.ToggleOptions() end
+	local win = opt.win
+	local parts, out = {}, {}
+	local page = {}
+	for _, pg in ipairs(opt.pages) do page[pg.frame] = true end
+	local Rect = Resolver(win)
+	for _, c in ipairs(win.__children) do
+		local r = c.__shown ~= false and Rect(c)
+		-- a bar or a page: the close button lies on one on purpose, and the skin's border and art
+		-- cover the whole window
+		if r and r[2] - r[1] > 100 and r[3] - r[4] > 30 and r[3] - r[4] < win.__h - 20 then parts[#parts + 1] = c end
+	end
+	for i, a in ipairs(parts) do
+		for j = i + 1, #parts do
+			if Overlap(Rect(a), Rect(parts[j])) then out[#out + 1] = ("window part %d and %d overlap"):format(i, j) end
+		end
+		if not page[a] then
+			-- its size comes from its anchors: give it to Problems, which reads width and height
+			local r, w, h = Rect(a), a.__w, a.__h
+			a.__w, a.__h = r[2] - r[1], r[3] - r[4]
+			local buttons = {}
+			for _, c in ipairs(a.__children) do if CONTROL[c.__kind] and c.__shown ~= false then buttons[#buttons + 1] = c end end
+			for _, p in ipairs(L.Problems(a, { frames = buttons })) do out[#out + 1] = p end
+			a.__w, a.__h = w, h
+		end
+	end
+	return out, #parts
+end
+
+-- the measuring finds what it is for: planted faults on a page of its own
+function L.SelfTest()
+	local function Page()
+		local p = wb.G.CreateFrame("Frame")
+		p:SetSize(538, 494)
+		return p
+	end
+	local function Text(parent, text, x, y, w)
+		local fs = parent:CreateFontString()
+		fs:SetFont("Fonts\\FRIZQT__.TTF", 12, ""); fs:SetPoint("TOPLEFT", x, y); fs:SetText(text)
+		if w then fs:SetWidth(w); fs:SetWordWrap(false) end
+		return fs
+	end
+	local function Finds(what, p, words)
+		local all = table.concat(L.Problems(p), "; ")
+		wb.check(all:find(words, 1, true), ("the layout check finds %s (%s)"):format(what, all))
+	end
+	local p = Page(); Text(p, "fits", 0, -10)
+	wb.expect("a page that fits has no problems", #L.Problems(p), 0)
+	p = Page(); local b = wb.G.CreateFrame("Button", nil, p); b:SetSize(100, 26); b:SetPoint("TOPLEFT", 0, -480)
+	Finds("a page taller than its window", p, "past the bottom")
+	p = Page(); Text(p, ("long words "):rep(20), 0, -10)
+	Finds("a text past the right edge", p, "past the right edge")
+	p = Page(); Text(p, "a label longer than its box", 0, -10, 40)
+	Finds("a text cut by its box", p, "is cut")
+	p = Page(); Text(p, "a note over a button", 0, -10)
+	b = wb.G.CreateFrame("Button", nil, p); b:SetSize(100, 26); b:SetPoint("TOPLEFT", 40, -10); b:CreateTexture():SetAllPoints()
+	Finds("a text on a control", p, "lies on")
+	p = Page(); b = wb.G.CreateFrame("Button", nil, p); b:SetSize(40, 26); b:SetPoint("TOPLEFT", 40, -10)
+	Text(b, "wider than the button", 0, -5)
+	Finds("a text spilling out of its button", p, "out of its button")
+end
+
 -- for a scenario: one check per page, the heights in the log
 -- settings whose value changes a line of text on a page (a choice's note): each value is measured
 local VARIANTS = {
@@ -331,6 +455,10 @@ local VARIANTS = {
 }
 function L.CheckPages(ns)
 	local heights = {}
+	L.SelfTest()
+	local around, parts = L.Window(ns)
+	wb.check(parts >= 3, "the window's header, sidebar and footer were measured")
+	wb.check(#around == 0, "the options window's sidebar, header and footer fit" .. (#around > 0 and (": " .. table.concat(around, "; ")) or ""))
 	for _, pg in ipairs(L.Pages(ns)) do
 		heights[#heights + 1] = ("%s %d"):format(pg.title, pg.used)
 		wb.check(#pg.problems == 0, ("page %s fits (%d of %d px)%s"):format(pg.title, pg.used, pg.height,

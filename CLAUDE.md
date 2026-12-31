@@ -6,6 +6,13 @@ keep every embedding addon's scenarios green: run `tools/sync-libbound.sh && wow
 each of them. The developer docs (docs/, https://antnsn.github.io/LibBound/) document the API:
 update them with an API change.
 
+## Code map
+
+`docs/CODEMAP.md` says what is where: files, functions with their line, events, slash commands, saved
+settings, options pages. Read it before searching the code. After changing any `.lua`
+file, refresh it from this folder and commit it with the change: `python3 tools/codemap.py`
+(`--check` says whether it is out of date). The generator is shared: every addon runs this copy.
+
 ## Skills
 
 Shared knowledge lives in Claude Code skills (plugin `wow-addons`, repo antnsn/addon-skills). Load the

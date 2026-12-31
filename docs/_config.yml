@@ -30,6 +30,7 @@ callouts:
     color: green
 
 exclude:
+  - CODEMAP.md
   - Gemfile
   - Gemfile.lock
   - vendor
